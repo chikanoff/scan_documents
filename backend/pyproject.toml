@@ -1,0 +1,31 @@
+[tool.poetry]
+name = "scan-receipts"
+version = "0.1.0"
+description = "Local document digitization service"
+authors = ["Internal"]
+packages = [{ include = "app" }]
+
+[tool.poetry.dependencies]
+python = "^3.12"
+fastapi = "^0.115.0"
+uvicorn = { extras = ["standard"], version = "^0.32.0" }
+sqlalchemy = "^2.0.36"
+psycopg = { extras = ["binary"], version = "^3.2.3" }
+alembic = "^1.14.0"
+celery = { extras = ["redis"], version = "^5.4.0" }
+redis = "^5.2.0"
+pydantic = "^2.10.0"
+pydantic-settings = "^2.6.0"
+httpx = "^0.28.0"
+python-multipart = "^0.0.17"
+pillow = "^11.0.0"
+pymupdf = "^1.24.0"
+openpyxl = "^3.1.5"
+beautifulsoup4 = "^4.12.3"
+
+[tool.poetry.group.dev.dependencies]
+ruff = "^0.8.0"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
