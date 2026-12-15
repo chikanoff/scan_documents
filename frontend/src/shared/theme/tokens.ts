@@ -27,6 +27,9 @@ export const lightTheme: ThemeConfig = {
     Card: {
       colorBgContainer: '#fffaf5',
     },
+    Button: {
+      primaryShadow: 'none',
+    },
   },
 }
 
@@ -52,6 +55,9 @@ export const darkTheme: ThemeConfig = {
     },
     Card: {
       colorBgContainer: '#26221e',
+    },
+    Button: {
+      primaryShadow: 'none',
     },
   },
 }

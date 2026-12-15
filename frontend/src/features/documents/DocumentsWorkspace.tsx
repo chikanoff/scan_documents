@@ -44,16 +44,17 @@ export function DocumentsWorkspace() {
     };
   }, [load]);
 
+  const hasActive = items.some(
+    (item) => item.status === "pending" || item.status === "processing",
+  );
+
   useEffect(() => {
-    const hasActive = items.some(
-      (item) => item.status === "pending" || item.status === "processing",
-    );
     if (!hasActive) return;
     const timer = window.setInterval(() => {
       load().catch(() => undefined);
     }, 1500);
     return () => window.clearInterval(timer);
-  }, [items, load]);
+  }, [hasActive, load]);
 
   const onUpload = async (files: File[]) => {
     try {
@@ -68,7 +69,7 @@ export function DocumentsWorkspace() {
     }
   };
 
-  const onDelete = async (id: string) => {
+  const onDelete = useCallback(async (id: string) => {
     try {
       setDeletingId(id);
       await api.deleteDocument(id);
@@ -79,7 +80,7 @@ export function DocumentsWorkspace() {
     } finally {
       setDeletingId(null);
     }
-  };
+  }, [load]);
 
   return (
     <Space direction="vertical" size={24} style={{ width: "100%" }}>
@@ -88,8 +89,7 @@ export function DocumentsWorkspace() {
           Документы
         </Typography.Title>
         <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-          Автодетект типа документов, оцифровка через Chandra с запасным путём
-          OpenRouter.
+          Загрузите скан. Список ниже разделён по типу бланка, внутри типа его можно сузить по имени и статусу. Когда статус станет «Готово» или «Нужна проверка», откройте строку и сверьте числа с бланком.
         </Typography.Paragraph>
       </div>
 

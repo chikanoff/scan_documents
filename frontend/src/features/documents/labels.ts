@@ -29,6 +29,20 @@ export function typeLabel(type: DocumentType): string {
   }
 }
 
+/** Заголовок секции списка. null — тип ещё не определён распознаванием. */
+export function typeGroupLabel(type: DocumentType): string {
+  switch (type) {
+    case 'weighing_sheet_306':
+      return 'Ведомости 306-АПК'
+    case 'cash_receipt':
+      return 'Кассовые чеки'
+    case 'unknown':
+      return 'Не распознан'
+    default:
+      return 'Тип ещё не определён'
+  }
+}
+
 export function engineName(engine: OcrEngine): string {
   switch (engine) {
     case 'chandra':

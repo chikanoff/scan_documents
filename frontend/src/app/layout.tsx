@@ -45,7 +45,11 @@ export function AppLayout() {
             Выйти
           </Button>
           <SunOutlined />
-          <Switch checked={mode === 'dark'} onChange={toggle} />
+          <Switch
+            checked={mode === 'dark'}
+            onChange={toggle}
+            aria-label={mode === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}
+          />
           <MoonOutlined />
         </Space>
       </Header>

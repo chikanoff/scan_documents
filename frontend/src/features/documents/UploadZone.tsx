@@ -15,6 +15,7 @@ export function UploadZone({ loading, onUpload }: Props) {
 
   useEffect(() => {
     if (!ref.current) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     gsap.fromTo(
       ref.current,
       { opacity: 0, y: 16 },

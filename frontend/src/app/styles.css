@@ -30,6 +30,35 @@ a {
   color: inherit;
 }
 
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid #6f8f7a;
+  outline-offset: 2px;
+}
+
+html[data-theme='dark'] a:focus-visible,
+html[data-theme='dark'] button:focus-visible {
+  outline-color: #8faf9a;
+}
+
+.ant-tag-processing {
+  color: #2f4a38;
+  background: #e4efe7;
+  border-color: #6f8f7a;
+}
+
+html[data-theme='dark'] .ant-tag-processing {
+  color: #e7f2eb;
+  background: #2c3b32;
+  border-color: #8faf9a;
+}
+
+html[data-theme='dark'] .ant-tag-default {
+  color: #f2ebe3;
+  background: #3a342e;
+  border-color: #6b6258;
+}
+
 /* Подсветка строк с возможными ошибками в таблице результата */
 .result-row-warn > td {
   background: rgba(224, 160, 69, 0.18) !important;

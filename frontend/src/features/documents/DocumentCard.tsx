@@ -86,7 +86,7 @@ export function DocumentCard({ documentId }: Props) {
       { scale: 0.96, opacity: 0.4 },
       { scale: 1, opacity: 1, duration: 0.35, ease: 'power2.out' },
     )
-  }, [doc?.status, doc?.progress])
+  }, [doc?.status])
 
   const active = useMemo(
     () => doc?.status === 'pending' || doc?.status === 'processing',
@@ -219,20 +219,6 @@ export function DocumentCard({ documentId }: Props) {
                       : 'success'
               }
             />
-            {(doc.ocr_engine || doc.json_engine) && (
-              <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-                OCR / HTML: <strong>{doc.ocr_engine === 'chandra' ? 'Chandra' : doc.ocr_engine === 'openrouter' ? 'OpenRouter' : '—'}</strong>
-                {' · '}
-                JSON:{' '}
-                <strong>
-                  {doc.json_engine === 'openrouter'
-                    ? 'Qwen / OpenRouter'
-                    : doc.json_engine === 'chandra'
-                      ? 'Chandra'
-                      : '—'}
-                </strong>
-              </Typography.Paragraph>
-            )}
           </Space>
         </Card>
       </div>
