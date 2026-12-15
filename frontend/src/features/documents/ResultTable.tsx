@@ -442,7 +442,6 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
           dataSource={items}
           rowKey="key"
           tableLayout="fixed"
-          scroll={{ x: 680 }}
           rowClassName={(record) =>
             issueByIndex.has(record.__index) ? 'result-row-warn' : ''
           }
