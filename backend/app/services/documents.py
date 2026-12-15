@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.storage import delete_document_files, ensure_parent, original_path
 from app.export.xlsx import build_xlsx_bytes
 from app.models.document import Document, DocumentPage, DocumentStatus
+from app.models.user import User, UserRole
 from app.schemas.documents import DocumentDetail, DocumentListItem, DocumentPageOut, ProcessingLogEntry
 from app.workers.tasks import process_document_task
 
@@ -48,11 +49,20 @@ def _log_entries(raw: list | None) -> list[ProcessingLogEntry] | None:
 
 
 def to_list_item(doc: Document) -> DocumentListItem:
-    return DocumentListItem.model_validate(doc)
+    item = DocumentListItem.model_validate(doc)
+    if doc.owner is not None:
+        item.owner_username = doc.owner.username
+    return item
+
+
+def _visible(user: User):
+    if user.role == UserRole.admin:
+        return select(Document)
+    return select(Document).where(Document.owner_id == user.id)
 
 
 def to_detail(doc: Document) -> DocumentDetail:
-    base = DocumentListItem.model_validate(doc)
+    base = to_list_item(doc)
     return DocumentDetail(
         **base.model_dump(),
         content_type=doc.content_type,
@@ -64,23 +74,28 @@ def to_detail(doc: Document) -> DocumentDetail:
     )
 
 
-def list_documents(db: Session) -> list[DocumentListItem]:
-    docs = db.scalars(select(Document).order_by(Document.created_at.desc())).all()
+def list_documents(db: Session, user: User) -> list[DocumentListItem]:
+    stmt = (
+        _visible(user)
+        .options(selectinload(Document.owner))
+        .order_by(Document.created_at.desc())
+    )
+    docs = db.scalars(stmt).all()
     return [to_list_item(doc) for doc in docs]
 
 
-def get_document(db: Session, document_id: UUID) -> Document:
+def get_document(db: Session, document_id: UUID, user: User) -> Document:
     doc = db.scalar(
-        select(Document)
+        _visible(user)
         .where(Document.id == document_id)
-        .options(selectinload(Document.pages))
+        .options(selectinload(Document.pages), selectinload(Document.owner))
     )
     if doc is None:
         raise HTTPException(status_code=404, detail="Документ не найден")
     return doc
 
 
-async def upload_documents(db: Session, files: list[UploadFile]) -> list[DocumentDetail]:
+async def upload_documents(db: Session, files: list[UploadFile], user: User) -> list[DocumentDetail]:
     if not files:
         raise HTTPException(status_code=400, detail="Файлы не переданы")
 
@@ -106,6 +121,7 @@ async def upload_documents(db: Session, files: list[UploadFile]) -> list[Documen
             storage_path=str(dest),
             status=DocumentStatus.pending,
             progress=0,
+            owner_id=user.id,
         )
         db.add(doc)
         created.append(doc)
@@ -115,13 +131,18 @@ async def upload_documents(db: Session, files: list[UploadFile]) -> list[Documen
         db.refresh(doc)
         process_document_task.delay(str(doc.id))
 
-    return [to_detail(get_document(db, doc.id)) for doc in created]
+    return [to_detail(get_document(db, doc.id, user)) for doc in created]
 
 
-def patch_result_json(db: Session, document_id: UUID, result_json: dict[str, Any]) -> DocumentDetail:
+def patch_result_json(
+    db: Session,
+    document_id: UUID,
+    result_json: dict[str, Any],
+    user: User,
+) -> DocumentDetail:
     from app.templates.registry import get_template
 
-    doc = get_document(db, document_id)
+    doc = get_document(db, document_id, user)
     doc.result_json = result_json
 
     template = get_template(doc.document_type) if doc.document_type else None
@@ -143,18 +164,18 @@ def patch_result_json(db: Session, document_id: UUID, result_json: dict[str, Any
 
     db.add(doc)
     db.commit()
-    return to_detail(get_document(db, document_id))
+    return to_detail(get_document(db, document_id, user))
 
 
-def export_json(db: Session, document_id: UUID) -> dict[str, Any]:
-    doc = get_document(db, document_id)
+def export_json(db: Session, document_id: UUID, user: User) -> dict[str, Any]:
+    doc = get_document(db, document_id, user)
     if doc.result_json is None:
         raise HTTPException(status_code=404, detail="JSON ещё не готов")
     return doc.result_json
 
 
-def export_xlsx(db: Session, document_id: UUID) -> tuple[bytes, str]:
-    doc = get_document(db, document_id)
+def export_xlsx(db: Session, document_id: UUID, user: User) -> tuple[bytes, str]:
+    doc = get_document(db, document_id, user)
     if doc.result_json is None:
         raise HTTPException(status_code=404, detail="JSON ещё не готов")
     payload = build_xlsx_bytes(doc.document_type, doc.result_json)
@@ -162,8 +183,8 @@ def export_xlsx(db: Session, document_id: UUID) -> tuple[bytes, str]:
     return payload, name
 
 
-def page_image_file(db: Session, document_id: UUID, page_number: int) -> Path:
-    doc = get_document(db, document_id)
+def page_image_file(db: Session, document_id: UUID, page_number: int, user: User) -> Path:
+    doc = get_document(db, document_id, user)
     page = next((p for p in doc.pages if p.page_number == page_number), None)
     if page is None:
         raise HTTPException(status_code=404, detail="Страница не найдена")
@@ -173,8 +194,8 @@ def page_image_file(db: Session, document_id: UUID, page_number: int) -> Path:
     return path
 
 
-def delete_document(db: Session, document_id: UUID) -> None:
-    doc = get_document(db, document_id)
+def delete_document(db: Session, document_id: UUID, user: User) -> None:
+    doc = get_document(db, document_id, user)
     db.delete(doc)
     db.commit()
     delete_document_files(document_id)

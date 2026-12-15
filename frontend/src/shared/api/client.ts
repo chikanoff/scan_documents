@@ -1,7 +1,7 @@
-import type { DocumentDetail, DocumentListItem, HealthOut } from './types'
+import type { AuthUser, DocumentDetail, DocumentListItem, HealthOut, UserRole } from './types'
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init)
+  const response = await fetch(path, { ...init, credentials: 'include' })
   if (!response.ok) {
     let detail = response.statusText
     try {
@@ -20,6 +20,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => request<HealthOut>('/api/health'),
+  me: () => request<AuthUser>('/api/auth/me'),
+  login: (username: string, password: string) =>
+    request<AuthUser>('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    }),
+  logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
+  listUsers: () => request<AuthUser[]>('/api/users'),
+  createUser: (body: { username: string; password: string; role: UserRole }) =>
+    request<AuthUser>('/api/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  updateUser: (id: string, body: { is_active?: boolean; password?: string }) =>
+    request<AuthUser>(`/api/users/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
   listDocuments: () => request<DocumentListItem[]>('/api/documents'),
   getDocument: (id: string) => request<DocumentDetail>(`/api/documents/${id}`),
   uploadDocuments: async (files: File[]) => {

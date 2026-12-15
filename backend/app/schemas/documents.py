@@ -37,6 +37,7 @@ class DocumentListItem(BaseModel):
     processing_finished_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+    owner_username: str | None = None
 
     model_config = {"from_attributes": True}
 

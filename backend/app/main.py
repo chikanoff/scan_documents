@@ -1,12 +1,22 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import api_router
 from app.core.config import get_settings
+from app.services.users import ensure_admin_and_owners
 
 settings = get_settings()
 
-app = FastAPI(title="Оцифровка документов", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    ensure_admin_and_owners()
+    yield
+
+
+app = FastAPI(title="Оцифровка документов", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,

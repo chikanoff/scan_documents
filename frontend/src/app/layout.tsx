@@ -1,13 +1,16 @@
-import { Link, Outlet } from 'react-router-dom'
-import { Layout, Switch, Typography, Space, theme } from 'antd'
+import { Link, Outlet, useNavigate } from 'react-router-dom'
+import { Button, Layout, Switch, Typography, Space, theme } from 'antd'
 import { MoonOutlined, SunOutlined, FileTextOutlined } from '@ant-design/icons'
 import { useThemeMode } from './theme'
+import { useAuth } from '../shared/auth'
 
 const { Header, Content } = Layout
 
 export function AppLayout() {
   const { mode, toggle } = useThemeMode()
   const { token } = theme.useToken()
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
 
   return (
     <Layout style={{ minHeight: '100vh', background: token.colorBgLayout }}>
@@ -30,12 +33,23 @@ export function AppLayout() {
           </Space>
         </Link>
         <Space>
+          {user?.role === 'admin' && <Link to="/users">Пользователи</Link>}
+          <Typography.Text type="secondary">{user?.username}</Typography.Text>
+          <Button
+            type="text"
+            onClick={async () => {
+              await logout()
+              navigate('/login', { replace: true })
+            }}
+          >
+            Выйти
+          </Button>
           <SunOutlined />
           <Switch checked={mode === 'dark'} onChange={toggle} />
           <MoonOutlined />
         </Space>
       </Header>
-      <Content style={{ padding: '28px 32px 48px', maxWidth: 1200, width: '100%', margin: '0 auto' }}>
+      <Content style={{ padding: '28px 32px 48px', maxWidth: 1560, width: '100%', margin: '0 auto' }}>
         <Outlet />
       </Content>
     </Layout>

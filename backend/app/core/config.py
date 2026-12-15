@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     files_dir: str = "data/files"
     cors_origins: str = "*"
     ocr_max_long_side: int = 1600
+    # In-flight Chandra requests shared by every document and page. Match llama-server slots.
+    chandra_parallel: int = 4
+    admin_username: str = "admin"
+    admin_password: str = ""
+    session_ttl_seconds: int = 14 * 24 * 3600
 
     @property
     def cors_origin_list(self) -> list[str]:

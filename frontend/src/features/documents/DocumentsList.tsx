@@ -11,10 +11,11 @@ interface Props {
   items: DocumentListItem[]
   loading?: boolean
   deletingId?: string | null
+  showOwner?: boolean
   onDelete?: (id: string) => void
 }
 
-export function DocumentsList({ items, loading, deletingId, onDelete }: Props) {
+export function DocumentsList({ items, loading, deletingId, showOwner, onDelete }: Props) {
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -35,16 +36,32 @@ export function DocumentsList({ items, loading, deletingId, onDelete }: Props) {
         loading={loading}
         dataSource={items}
         pagination={{ pageSize: 12 }}
+        tableLayout="fixed"
+        scroll={{ x: 1440 }}
         columns={[
           {
             title: 'Файл',
             dataIndex: 'original_filename',
+            width: 320,
+            ellipsis: true,
             render: (name: string, row) => (
-              <Link to={`/documents/${row.id}`}>
-                <Typography.Text strong>{name}</Typography.Text>
+              <Link to={`/documents/${row.id}`} style={{ display: 'block', maxWidth: '100%' }}>
+                <Typography.Text strong ellipsis={{ tooltip: name }} style={{ width: '100%' }}>
+                  {name}
+                </Typography.Text>
               </Link>
             ),
           },
+          ...(showOwner
+            ? [
+                {
+                  title: 'Владелец',
+                  dataIndex: 'owner_username',
+                  width: 140,
+                  render: (value: string | null | undefined) => value || '—',
+                },
+              ]
+            : []),
           {
             title: 'Тип',
             dataIndex: 'document_type',

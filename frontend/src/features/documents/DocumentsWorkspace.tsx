@@ -4,8 +4,10 @@ import { api } from "../../shared/api/client";
 import type { DocumentListItem, HealthOut } from "../../shared/api/types";
 import { DocumentsList } from "./DocumentsList";
 import { UploadZone } from "./UploadZone";
+import { useAuth } from "../../shared/auth";
 
 export function DocumentsWorkspace() {
+  const { user } = useAuth();
   const [items, setItems] = useState<DocumentListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -105,6 +107,7 @@ export function DocumentsWorkspace() {
         items={items}
         loading={loading}
         deletingId={deletingId}
+        showOwner={user?.role === "admin"}
         onDelete={onDelete}
       />
     </Space>
