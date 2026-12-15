@@ -1,61 +1,132 @@
-import { Link, Outlet, useNavigate } from 'react-router-dom'
-import { Button, Layout, Switch, Typography, Space, theme } from 'antd'
-import { MoonOutlined, SunOutlined, FileTextOutlined } from '@ant-design/icons'
+import { useState } from 'react'
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Button, Drawer, Switch, Tooltip } from 'antd'
+import {
+  FileTextOutlined,
+  FolderOpenOutlined,
+  LogoutOutlined,
+  MenuOutlined,
+  TeamOutlined,
+} from '@ant-design/icons'
 import { useThemeMode } from './theme'
 import { useAuth } from '../shared/auth'
 
-const { Header, Content } = Layout
-
-export function AppLayout() {
+function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
   const { mode, toggle } = useThemeMode()
-  const { token } = theme.useToken()
   const { user, logout } = useAuth()
   const navigate = useNavigate()
+  const initial = (user?.username ?? '?').slice(0, 1)
+
+  const onLogout = async () => {
+    await logout()
+    navigate('/login', { replace: true })
+  }
+
+  const navClass = ({ isActive }: { isActive: boolean }) => `nav__item${isActive ? ' is-active' : ''}`
 
   return (
-    <Layout style={{ minHeight: '100vh', background: token.colorBgLayout }}>
-      <Header
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '0 28px',
-          borderBottom: `1px solid ${token.colorBorderSecondary}`,
-          background: token.colorBgContainer,
-        }}
-      >
-        <Link to="/" style={{ textDecoration: 'none' }}>
-          <Space>
-            <FileTextOutlined style={{ color: token.colorPrimary, fontSize: 20 }} />
-            <Typography.Title level={4} style={{ margin: 0, color: token.colorText }}>
-              Оцифровка документов
-            </Typography.Title>
-          </Space>
-        </Link>
-        <Space>
-          {user?.role === 'admin' && <Link to="/users">Пользователи</Link>}
-          <Typography.Text type="secondary">{user?.username}</Typography.Text>
-          <Button
-            type="text"
-            onClick={async () => {
-              await logout()
-              navigate('/login', { replace: true })
-            }}
-          >
-            Выйти
-          </Button>
-          <SunOutlined />
+    <>
+      <Link to="/" className="brand" onClick={onNavigate}>
+        <span className="brand__mark">
+          <FileTextOutlined />
+        </span>
+        <span className="brand__text">
+          <span className="brand__title">Оцифровка</span>
+          <span className="brand__sub">документов</span>
+        </span>
+      </Link>
+
+      <nav className="nav">
+        <div className="nav__label">Рабочее пространство</div>
+        <NavLink to="/" end className={navClass} onClick={onNavigate}>
+          <FolderOpenOutlined />
+          <span>Документы</span>
+        </NavLink>
+        {user?.role === 'admin' && (
+          <NavLink to="/users" className={navClass} onClick={onNavigate}>
+            <TeamOutlined />
+            <span>Пользователи</span>
+          </NavLink>
+        )}
+      </nav>
+
+      <div className="sidebar__spacer" />
+
+      <div className="sidebar__footer">
+        <div className="theme-toggle">
+          <span>{mode === 'dark' ? 'Тёмная тема' : 'Светлая тема'}</span>
           <Switch
+            size="small"
             checked={mode === 'dark'}
             onChange={toggle}
             aria-label={mode === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}
           />
-          <MoonOutlined />
-        </Space>
-      </Header>
-      <Content style={{ padding: '28px 32px 48px', maxWidth: 1560, width: '100%', margin: '0 auto' }}>
-        <Outlet />
-      </Content>
-    </Layout>
+        </div>
+        <div className="account">
+          <span className="account__avatar">{initial}</span>
+          <div className="account__body">
+            <div className="account__name">{user?.username}</div>
+            <div className="account__role">
+              {user?.role === 'admin' ? 'Администратор' : 'Пользователь'}
+            </div>
+          </div>
+          <Tooltip title="Выйти">
+            <Button
+              className="account__logout"
+              type="text"
+              icon={<LogoutOutlined />}
+              onClick={onLogout}
+              aria-label="Выйти"
+            />
+          </Tooltip>
+        </div>
+      </div>
+    </>
+  )
+}
+
+export function AppLayout() {
+  const [drawerOpen, setDrawerOpen] = useState(false)
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <SidebarBody />
+      </aside>
+
+      <div className="app-main">
+        <header className="mobile-bar">
+          <Link to="/" className="mobile-bar__brand">
+            <span className="mobile-bar__mark">
+              <FileTextOutlined />
+            </span>
+            <span className="mobile-bar__title">Оцифровка документов</span>
+          </Link>
+          <Button
+            type="text"
+            icon={<MenuOutlined />}
+            onClick={() => setDrawerOpen(true)}
+            aria-label="Открыть меню"
+          />
+        </header>
+
+        <main className="page-wrap">
+          <Outlet />
+        </main>
+      </div>
+
+      <Drawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        placement="left"
+        width={286}
+        closable={false}
+        styles={{ body: { padding: 16 } }}
+      >
+        <div className="drawer-nav">
+          <SidebarBody onNavigate={() => setDrawerOpen(false)} />
+        </div>
+      </Drawer>
+    </div>
   )
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { InboxOutlined } from '@ant-design/icons'
-import { Upload, Typography, theme } from 'antd'
+import { Upload } from 'antd'
 import gsap from 'gsap'
 import type { UploadProps } from 'antd'
 
@@ -9,9 +9,10 @@ interface Props {
   onUpload: (files: File[]) => void
 }
 
+const FORMATS = ['PDF', 'JPG', 'PNG', 'WEBP', 'TIFF', 'BMP']
+
 export function UploadZone({ loading, onUpload }: Props) {
   const ref = useRef<HTMLDivElement>(null)
-  const { token } = theme.useToken()
 
   useEffect(() => {
     if (!ref.current) return
@@ -40,26 +41,22 @@ export function UploadZone({ loading, onUpload }: Props) {
   }
 
   return (
-    <div ref={ref}>
-      <Upload.Dragger
-        {...props}
-        style={{
-          background: token.colorBgContainer,
-          borderRadius: token.borderRadiusLG,
-          borderColor: token.colorBorder,
-          padding: '12px 8px',
-        }}
-      >
+    <div ref={ref} className="upload-card">
+      <Upload.Dragger {...props}>
         <p className="ant-upload-drag-icon">
-          <InboxOutlined style={{ color: token.colorPrimary }} />
+          <InboxOutlined />
         </p>
-        <Typography.Title level={4} style={{ marginTop: 0 }}>
-          Загрузите PDF или изображения
-        </Typography.Title>
-        <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-          Чеки и ведомости взвешивания. Можно несколько файлов сразу — каждый станет отдельным
-          документом.
-        </Typography.Paragraph>
+        <p className="upload-card__title">Перетащите сканы сюда</p>
+        <p className="upload-card__sub">
+          Или нажмите, чтобы выбрать файлы. Каждый файл станет отдельным документом.
+        </p>
+        <div className="upload-card__formats">
+          {FORMATS.map((format) => (
+            <span key={format} className="upload-card__format">
+              {format}
+            </span>
+          ))}
+        </div>
       </Upload.Dragger>
     </div>
   )

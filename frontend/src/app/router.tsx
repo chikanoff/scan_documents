@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
-import { Spin } from 'antd'
+import { FileTextOutlined } from '@ant-design/icons'
 import { AppLayout } from './layout'
 import { DocumentsPage } from '../pages/DocumentsPage'
 import { DocumentDetailPage } from '../pages/DocumentDetailPage'
@@ -11,8 +11,13 @@ function RequireAuth() {
   const { user, loading } = useAuth()
   if (loading) {
     return (
-      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
-        <Spin />
+      <div className="boot">
+        <div className="boot__inner">
+          <span className="boot__mark">
+            <FileTextOutlined />
+          </span>
+          <span>Загрузка…</span>
+        </div>
       </div>
     )
   }

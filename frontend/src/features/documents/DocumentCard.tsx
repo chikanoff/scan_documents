@@ -1,25 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { Alert, Button, Empty, Image, Input, Popconfirm, Tabs, Typography, message } from 'antd'
 import {
-  Alert,
-  Button,
-  Card,
-  Col,
-  Image,
-  Input,
-  Popconfirm,
-  Progress,
-  Row,
-  Space,
-  Spin,
-  Tabs,
-  Tag,
-  Typography,
-  message,
-  theme,
-} from 'antd'
-import {
+  ApiOutlined,
+  AppstoreOutlined,
   ArrowLeftOutlined,
+  ClockCircleOutlined,
   DeleteOutlined,
   DownloadOutlined,
   FileSearchOutlined,
@@ -27,13 +13,23 @@ import {
 } from '@ant-design/icons'
 import gsap from 'gsap'
 import { api } from '../../shared/api/client'
-import type { DocumentDetail } from '../../shared/api/types'
-import { formatDuration, pipelineLabel, statusColor, statusLabel, typeLabel } from './labels'
+import type { DocumentDetail, DocumentStatus } from '../../shared/api/types'
+import { formatDuration, pipelineLabel, statusLabel, typeLabel } from './labels'
 import { ProcessingLogDrawer } from './ProcessingLogDrawer'
 import { ResultTable } from './ResultTable'
+import { Pill, type Tone } from '../../shared/ui/Pill'
+import { ProgressBar } from '../../shared/ui/ProgressBar'
 
 interface Props {
   documentId: string
+}
+
+const STATUS_TONE: Record<DocumentStatus, Tone> = {
+  pending: 'neutral',
+  processing: 'active',
+  ready: 'success',
+  needs_review: 'warning',
+  error: 'error',
 }
 
 export function DocumentCard({ documentId }: Props) {
@@ -45,7 +41,6 @@ export function DocumentCard({ documentId }: Props) {
   const [deleting, setDeleting] = useState(false)
   const [logOpen, setLogOpen] = useState(false)
   const statusRef = useRef<HTMLDivElement>(null)
-  const { token } = theme.useToken()
 
   const load = async () => {
     const data = await api.getDocument(documentId)
@@ -81,9 +76,10 @@ export function DocumentCard({ documentId }: Props) {
 
   useEffect(() => {
     if (!statusRef.current || !doc) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     gsap.fromTo(
       statusRef.current,
-      { scale: 0.96, opacity: 0.4 },
+      { scale: 0.98, opacity: 0.5 },
       { scale: 1, opacity: 1, duration: 0.35, ease: 'power2.out' },
     )
   }, [doc?.status])
@@ -134,8 +130,13 @@ export function DocumentCard({ documentId }: Props) {
 
   if (loading && !doc) {
     return (
-      <div style={{ display: 'grid', placeItems: 'center', minHeight: 280 }}>
-        <Spin size="large" />
+      <div className="boot" style={{ minHeight: 320 }}>
+        <div className="boot__inner">
+          <span className="boot__mark">
+            <FileSearchOutlined />
+          </span>
+          <span>Загружаем документ…</span>
+        </div>
       </div>
     )
   }
@@ -144,20 +145,20 @@ export function DocumentCard({ documentId }: Props) {
     return <Alert type="error" message="Документ не найден" />
   }
 
-  const progressPercent = doc.status === 'pending' ? 0 : doc.progress ?? 0
+  const tone = STATUS_TONE[doc.status]
+  const progressPercent =
+    doc.status === 'pending'
+      ? 0
+      : doc.progress ?? (doc.status === 'ready' || doc.status === 'needs_review' ? 100 : 0)
 
   return (
-    <Space direction="vertical" size={20} style={{ width: '100%' }}>
-      <Space style={{ width: '100%', justifyContent: 'space-between' }} wrap>
-        <Space>
-          <Link to="/">
-            <Button icon={<ArrowLeftOutlined />}>К списку</Button>
-          </Link>
-          <Typography.Title level={3} style={{ margin: 0 }}>
-            {doc.original_filename}
-          </Typography.Title>
-        </Space>
-        <Space wrap>
+    <div>
+      <div className="detail__top">
+        <Link to="/" className="back-link">
+          <ArrowLeftOutlined />
+          К списку
+        </Link>
+        <div className="detail__actions">
           <Button icon={<FileSearchOutlined />} onClick={() => setLogOpen(true)}>
             Лог обработки
           </Button>
@@ -187,46 +188,49 @@ export function DocumentCard({ documentId }: Props) {
               Удалить
             </Button>
           </Popconfirm>
-        </Space>
-      </Space>
+        </div>
+      </div>
 
-      <div ref={statusRef}>
-        <Card
-          style={{
-            background: token.colorBgContainer,
-            borderColor: token.colorBorderSecondary,
-          }}
-        >
-          <Space direction="vertical" size={12} style={{ width: '100%' }}>
-            <Space size="middle" wrap>
-              <Tag color={statusColor[doc.status]}>{statusLabel[doc.status]}</Tag>
-              <Typography.Text>Тип: {typeLabel(doc.document_type)}</Typography.Text>
-              <Typography.Text>
-                Пайплайн: {pipelineLabel(doc.ocr_engine, doc.json_engine, doc.engine)}
-              </Typography.Text>
-              <Typography.Text>Время: {formatDuration(doc.duration_seconds)}</Typography.Text>
-              {active && <Spin size="small" />}
-            </Space>
-            <Progress
-              percent={progressPercent}
-              status={
-                doc.status === 'error'
-                  ? 'exception'
-                  : active
-                    ? 'active'
-                    : doc.status === 'needs_review'
-                      ? 'normal'
-                      : 'success'
-              }
-            />
-          </Space>
-        </Card>
+      <div className="detail__head">
+        <h1 className="detail__title">{doc.original_filename}</h1>
+        <div className="detail__meta">
+          <Pill tone={tone}>{statusLabel[doc.status]}</Pill>
+          <span>{typeLabel(doc.document_type)}</span>
+          <span className="detail__meta-sep">·</span>
+          <span>{pipelineLabel(doc.ocr_engine, doc.json_engine, doc.engine)}</span>
+        </div>
+      </div>
+
+      <div ref={statusRef} className={`status-hero status-hero--${tone}`}>
+        <div className="status-hero__head">
+          <div>
+            <div className="status-hero__eyebrow">Статус обработки</div>
+            <div className="status-hero__status">{statusLabel[doc.status]}</div>
+          </div>
+          <div className="status-hero__pct">{progressPercent}%</div>
+        </div>
+        <ProgressBar percent={progressPercent} tone={tone} active={active} showLabel={false} />
+        <div className="status-hero__meta">
+          <span className="status-hero__meta-item">
+            <AppstoreOutlined />
+            {typeLabel(doc.document_type)}
+          </span>
+          <span className="status-hero__meta-item">
+            <ApiOutlined />
+            {pipelineLabel(doc.ocr_engine, doc.json_engine, doc.engine)}
+          </span>
+          <span className="status-hero__meta-item">
+            <ClockCircleOutlined />
+            {formatDuration(doc.duration_seconds)}
+          </span>
+        </div>
       </div>
 
       {doc.validation_errors && doc.validation_errors.length > 0 && (
         <Alert
           type="warning"
           showIcon
+          style={{ marginBottom: 20 }}
           message="Нужна проверка"
           description={
             <ul style={{ margin: 0, paddingLeft: 18 }}>
@@ -239,29 +243,45 @@ export function DocumentCard({ documentId }: Props) {
       )}
 
       {doc.error_message && (
-        <Alert type="error" showIcon message="Сообщение обработки" description={doc.error_message} />
+        <Alert
+          type="error"
+          showIcon
+          style={{ marginBottom: 20 }}
+          message="Сообщение обработки"
+          description={doc.error_message}
+        />
       )}
 
-      <Row gutter={[20, 20]}>
-        <Col xs={24} lg={10}>
-          <Card title="Страницы" style={{ background: token.colorBgContainer }}>
-            <Space direction="vertical" style={{ width: '100%' }}>
-              {doc.pages.length === 0 && <Typography.Text type="secondary">Ещё нет превью</Typography.Text>}
-              {doc.pages.map((page) => (
-                <div key={page.id}>
-                  <Typography.Text type="secondary">Страница {page.page_number}</Typography.Text>
-                  <Image
-                    src={page.image_url}
-                    alt={`Страница ${page.page_number}`}
-                    style={{ width: '100%', borderRadius: 12, marginTop: 8 }}
-                  />
-                </div>
-              ))}
-            </Space>
-          </Card>
-        </Col>
-        <Col xs={24} lg={14}>
-          <Card style={{ background: token.colorBgContainer }}>
+      <div className="detail__grid">
+        <section className="panel detail__pages">
+          <div className="panel__head">
+            <h2 className="panel__title">Страницы</h2>
+            <Typography.Text type="secondary">{doc.pages.length}</Typography.Text>
+          </div>
+          <div className="panel__body">
+            {doc.pages.length === 0 ? (
+              <Empty description="Ещё нет превью" />
+            ) : (
+              <div className="pages-stack">
+                {doc.pages.map((page) => (
+                  <div key={page.id} className="page-thumb">
+                    <div className="page-thumb__label">
+                      <span>Страница {page.page_number}</span>
+                    </div>
+                    <Image
+                      src={page.image_url}
+                      alt={`Страница ${page.page_number}`}
+                      style={{ width: '100%', display: 'block' }}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section className="panel detail__result">
+          <div className="panel__body">
             <Tabs
               items={[
                 {
@@ -280,30 +300,36 @@ export function DocumentCard({ documentId }: Props) {
                   key: 'json',
                   label: 'JSON',
                   children: (
-                    <Space direction="vertical" style={{ width: '100%' }}>
+                    <div style={{ display: 'grid', gap: 12 }}>
                       <Input.TextArea
                         value={jsonText}
                         onChange={(event) => setJsonText(event.target.value)}
                         autoSize={{ minRows: 16, maxRows: 28 }}
                         style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}
                       />
-                      <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={saveJson}>
+                      <Button
+                        type="primary"
+                        icon={<SaveOutlined />}
+                        loading={saving}
+                        onClick={saveJson}
+                        style={{ justifySelf: 'start' }}
+                      >
                         Сохранить JSON
                       </Button>
-                    </Space>
+                    </div>
                   ),
                 },
               ]}
             />
-          </Card>
-        </Col>
-      </Row>
+          </div>
+        </section>
+      </div>
 
       <ProcessingLogDrawer
         open={logOpen}
         onClose={() => setLogOpen(false)}
         entries={doc.processing_log}
       />
-    </Space>
+    </div>
   )
 }

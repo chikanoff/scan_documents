@@ -1,293 +1,272 @@
-import { useEffect, useMemo, useState, useRef } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, Input, Popconfirm, Progress, Select, Space, Table, Tag, Typography } from 'antd'
-import { DeleteOutlined } from '@ant-design/icons'
+import { Button, Empty, Input, Popconfirm, Table } from 'antd'
+import type { TableColumnsType } from 'antd'
+import {
+  DeleteOutlined,
+  FileSearchOutlined,
+  FileTextOutlined,
+  ShoppingOutlined,
+} from '@ant-design/icons'
 import dayjs from 'dayjs'
-import gsap from 'gsap'
 import type { DocumentListItem, DocumentStatus, DocumentType } from '../../shared/api/types'
-import { formatDuration, pipelineLabel, statusColor, statusLabel, typeGroupLabel } from './labels'
+import { Pill, type Tone } from '../../shared/ui/Pill'
+import { ProgressBar } from '../../shared/ui/ProgressBar'
+import { formatDuration, pipelineLabel, statusLabel, typeLabel } from './labels'
+
+export type StatusFilter = 'all' | 'active' | DocumentStatus
+
+type TypeFilter = 'all' | 'weighing_sheet_306' | 'cash_receipt' | 'unknown' | 'unset'
 
 interface Props {
   items: DocumentListItem[]
   loading?: boolean
   deletingId?: string | null
   showOwner?: boolean
+  status: StatusFilter
   onDelete?: (id: string) => void
 }
 
-type GroupKey = 'unset' | 'weighing_sheet_306' | 'cash_receipt' | 'unknown'
+const TYPE_OPTIONS: Array<{ key: TypeFilter; label: string }> = [
+  { key: 'all', label: 'Все' },
+  { key: 'weighing_sheet_306', label: 'Ведомости 306-АПК' },
+  { key: 'cash_receipt', label: 'Кассовые чеки' },
+  { key: 'unknown', label: 'Не распознан' },
+  { key: 'unset', label: 'Без типа' },
+]
 
-const GROUP_ORDER: GroupKey[] = ['unset', 'weighing_sheet_306', 'cash_receipt', 'unknown']
+const STATUS_TONE: Record<DocumentStatus, Tone> = {
+  pending: 'neutral',
+  processing: 'active',
+  ready: 'success',
+  needs_review: 'warning',
+  error: 'error',
+}
 
-const PAGE_SIZE_OPTIONS = [20, 50, 100]
-
-function groupKey(type: DocumentType): GroupKey {
+function groupKey(type: DocumentType): Exclude<TypeFilter, 'all'> {
   return type ?? 'unset'
 }
 
-function bucketItems(items: DocumentListItem[]) {
-  const buckets = new Map<GroupKey, DocumentListItem[]>()
-  for (const item of items) {
-    const key = groupKey(item.document_type)
-    const bucket = buckets.get(key)
-    if (bucket) bucket.push(item)
-    else buckets.set(key, [item])
+function typeVisual(type: DocumentType): { icon: ReactNode; tone: Tone } {
+  switch (type) {
+    case 'weighing_sheet_306':
+      return { icon: <FileTextOutlined />, tone: 'active' }
+    case 'cash_receipt':
+      return { icon: <ShoppingOutlined />, tone: 'warning' }
+    default:
+      return { icon: <FileSearchOutlined />, tone: 'neutral' }
   }
-  return buckets
 }
 
-export function DocumentsList({ items, loading, deletingId, showOwner, onDelete }: Props) {
-  const ref = useRef<HTMLDivElement>(null)
-  const knownIds = useRef<Set<string> | null>(null)
-  const idsKey = items.map((item) => item.id).join('\n')
+export function DocumentsList({
+  items,
+  loading,
+  deletingId,
+  showOwner,
+  status,
+  onDelete,
+}: Props) {
   const [query, setQuery] = useState('')
-  const [status, setStatus] = useState<'all' | DocumentStatus>('all')
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
+  const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
-  const [pageByGroup, setPageByGroup] = useState<Record<string, number>>({})
+
+  const typeCounts = useMemo(() => {
+    const counts: Record<TypeFilter, number> = {
+      all: items.length,
+      weighing_sheet_306: 0,
+      cash_receipt: 0,
+      unknown: 0,
+      unset: 0,
+    }
+    for (const item of items) counts[groupKey(item.document_type)] += 1
+    return counts
+  }, [items])
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return items.filter((item) => {
-      if (status !== 'all' && item.status !== status) return false
+      if (status === 'active') {
+        if (item.status !== 'pending' && item.status !== 'processing') return false
+      } else if (status !== 'all' && item.status !== status) {
+        return false
+      }
+      if (typeFilter !== 'all' && groupKey(item.document_type) !== typeFilter) return false
       if (!needle) return true
       const name = item.original_filename.toLowerCase()
       const owner = (item.owner_username ?? '').toLowerCase()
       return name.includes(needle) || (showOwner && owner.includes(needle))
     })
-  }, [items, query, showOwner, status])
-
-  const groups = useMemo(() => {
-    const visible = bucketItems(filtered)
-    const totals = bucketItems(items)
-    const narrowed = query.trim() !== '' || status !== 'all'
-    return GROUP_ORDER.filter((key) => visible.has(key)).map((key) => {
-      const rows = visible.get(key) ?? []
-      const total = totals.get(key)?.length ?? rows.length
-      return {
-        key,
-        label: typeGroupLabel(key === 'unset' ? null : key),
-        items: rows,
-        countLabel: narrowed && total !== rows.length ? `${rows.length} из ${total}` : String(rows.length),
-      }
-    })
-  }, [filtered, items, query, status])
+  }, [items, query, showOwner, status, typeFilter])
 
   useEffect(() => {
-    setPageByGroup({})
-  }, [query, status, pageSize])
+    setPage(1)
+  }, [query, status, typeFilter, pageSize])
 
-  useEffect(() => {
-    if (!ref.current || items.length === 0) return
-    const ids = items.map((item) => item.id)
-    const prev = knownIds.current
-    knownIds.current = new Set(ids)
-    const rows = [...ref.current.querySelectorAll<HTMLElement>('.ant-table-row')]
-    const fresh = prev
-      ? rows.filter((row) => {
-          const key = row.getAttribute('data-row-key')
-          return key != null && !prev.has(key)
-        })
-      : rows
-    if (!fresh.length) return
-    gsap.fromTo(
-      fresh,
-      { opacity: 0, y: 10 },
-      { opacity: 1, y: 0, duration: 0.35, stagger: 0.04, ease: 'power2.out' },
+  const columns = useMemo<TableColumnsType<DocumentListItem>>(() => {
+    const base: TableColumnsType<DocumentListItem> = [
+      {
+        title: 'Документ',
+        dataIndex: 'original_filename',
+        render: (name: string, row) => {
+          const visual = typeVisual(row.document_type)
+          return (
+            <Link to={`/documents/${row.id}`} className="doc-cell">
+              <span className={`doc-cell__icon tone-${visual.tone}`}>{visual.icon}</span>
+              <span className="doc-cell__body">
+                <span className="doc-cell__name">{name}</span>
+                <span className="doc-cell__meta">
+                  {typeLabel(row.document_type)} ·{' '}
+                  {pipelineLabel(row.ocr_engine, row.json_engine, row.engine)}
+                </span>
+              </span>
+            </Link>
+          )
+        },
+      },
+    ]
+
+    if (showOwner) {
+      base.push({
+        title: 'Владелец',
+        dataIndex: 'owner_username',
+        width: 150,
+        render: (value: string | null | undefined) => value || '—',
+      })
+    }
+
+    base.push(
+      {
+        title: 'Статус',
+        dataIndex: 'status',
+        width: 160,
+        render: (value: DocumentStatus) => (
+          <Pill tone={STATUS_TONE[value]}>{statusLabel[value]}</Pill>
+        ),
+      },
+      {
+        title: 'Прогресс',
+        dataIndex: 'progress',
+        width: 190,
+        render: (value: number, row) => (
+          <ProgressBar
+            percent={
+              row.status === 'pending'
+                ? 0
+                : value ?? (row.status === 'ready' || row.status === 'needs_review' ? 100 : 0)
+            }
+            tone={STATUS_TONE[row.status]}
+            active={row.status === 'processing'}
+          />
+        ),
+      },
+      {
+        title: 'Время',
+        dataIndex: 'duration_seconds',
+        width: 110,
+        render: (value: number | null) => formatDuration(value),
+      },
+      {
+        title: 'Создан',
+        dataIndex: 'created_at',
+        width: 140,
+        render: (value: string) => dayjs(value).format('DD.MM.YYYY HH:mm'),
+      },
+      {
+        title: '',
+        key: 'actions',
+        width: 64,
+        render: (_: unknown, row) => (
+          <Popconfirm
+            title="Удалить документ?"
+            description="Будут удалены запись и файлы на диске."
+            okText="Удалить"
+            cancelText="Отмена"
+            okButtonProps={{ danger: true }}
+            onConfirm={() => onDelete?.(row.id)}
+          >
+            <Button
+              type="text"
+              danger
+              icon={<DeleteOutlined />}
+              loading={deletingId === row.id}
+              aria-label="Удалить"
+            />
+          </Popconfirm>
+        ),
+      },
     )
-  }, [idsKey])
 
-  const columns = useMemo(
-    () => [
-          {
-            title: 'Файл',
-            dataIndex: 'original_filename',
-            width: 320,
-            ellipsis: true,
-            render: (name: string, row: DocumentListItem) => (
-              <Link to={`/documents/${row.id}`} style={{ display: 'block', maxWidth: '100%' }}>
-                <Typography.Text strong ellipsis={{ tooltip: name }} style={{ width: '100%' }}>
-                  {name}
-                </Typography.Text>
-              </Link>
-            ),
-          },
-          ...(showOwner
-            ? [
-                {
-                  title: 'Владелец',
-                  dataIndex: 'owner_username',
-                  width: 140,
-                  render: (value: string | null | undefined) => value || '—',
-                },
-              ]
-            : []),
-          {
-            title: 'Статус',
-            dataIndex: 'status',
-            width: 140,
-            render: (value: DocumentListItem['status']) => (
-              <Tag color={statusColor[value]}>{statusLabel[value]}</Tag>
-            ),
-          },
-          {
-            title: 'Прогресс',
-            dataIndex: 'progress',
-            width: 160,
-            render: (value: number, row: DocumentListItem) => {
-              const active = row.status === 'pending' || row.status === 'processing'
-              const percent = row.status === 'pending' ? 0 : value ?? 0
-              return (
-                <Progress
-                  percent={percent}
-                  size="small"
-                  status={
-                    row.status === 'error'
-                      ? 'exception'
-                      : active
-                        ? 'active'
-                        : row.status === 'needs_review'
-                          ? 'normal'
-                          : 'success'
-                  }
-                  format={(p) => `${p ?? 0}%`}
-                />
-              )
-            },
-          },
-          {
-            title: 'Время',
-            dataIndex: 'duration_seconds',
-            width: 110,
-            render: (value: number | null) => formatDuration(value),
-          },
-          {
-            title: 'Пайплайн',
-            key: 'pipeline',
-            width: 200,
-            render: (_: unknown, row: DocumentListItem) =>
-              pipelineLabel(row.ocr_engine, row.json_engine, row.engine),
-          },
-          {
-            title: 'Создан',
-            dataIndex: 'created_at',
-            width: 140,
-            render: (value: string) => dayjs(value).format('DD.MM.YYYY HH:mm'),
-          },
-          {
-            title: '',
-            key: 'actions',
-            width: 64,
-            render: (_: unknown, row: DocumentListItem) => (
-              <Space>
-                <Popconfirm
-                  title="Удалить документ?"
-                  description="Будут удалены запись и файлы на диске."
-                  okText="Удалить"
-                  cancelText="Отмена"
-                  okButtonProps={{ danger: true }}
-                  onConfirm={() => onDelete?.(row.id)}
-                >
-                  <Button
-                    type="text"
-                    danger
-                    icon={<DeleteOutlined />}
-                    loading={deletingId === row.id}
-                    aria-label="Удалить"
-                  />
-                </Popconfirm>
-              </Space>
-            ),
-          },
-    ],
-    [deletingId, onDelete, showOwner],
-  )
+    return base
+  }, [deletingId, onDelete, showOwner])
 
-  const filters = items.length > 0 && (
-    <Space wrap>
-      <Input
-        allowClear
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        placeholder={showOwner ? 'Имя файла или владелец' : 'Имя файла'}
-        style={{ width: 280 }}
-        aria-label="Поиск документа"
-      />
-      <Select
-        value={status}
-        onChange={setStatus}
-        style={{ width: 200 }}
-        aria-label="Статус"
-        options={[
-          { value: 'all', label: 'Все статусы' },
-          ...(Object.keys(statusLabel) as DocumentStatus[]).map((value) => ({
-            value,
-            label: statusLabel[value],
-          })),
-        ]}
-      />
-    </Space>
-  )
-
-  if (items.length === 0) {
+  if (!loading && items.length === 0) {
     return (
-      <div ref={ref}>
-        <Table
-          rowKey="id"
-          loading={loading}
-          dataSource={[]}
-          pagination={false}
-          tableLayout="fixed"
-          scroll={{ x: 1280 }}
-          columns={columns}
-        />
+      <div className="panel panel--table fade-up">
+        <div className="panel__body">
+          <Empty description="Пока нет документов. Загрузите первый скан выше." />
+        </div>
       </div>
     )
   }
 
   return (
-    <div ref={ref}>
-      <Space direction="vertical" size={20} style={{ width: '100%' }}>
-        {filters}
-        {groups.length === 0 ? (
-          <Typography.Text type="secondary">Ничего не найдено</Typography.Text>
-        ) : (
-          groups.map((group) => (
-            <div key={group.key}>
-              <Typography.Title level={4} style={{ margin: '0 0 8px' }}>
-                {group.label}{' '}
-                <Typography.Text type="secondary" style={{ fontSize: 16, fontWeight: 500 }}>
-                  {group.countLabel}
-                </Typography.Text>
-              </Typography.Title>
-              <Table
-                rowKey="id"
-                loading={loading}
-                dataSource={group.items}
-                pagination={
-                  group.items.length > 20
-                    ? {
-                        current: pageByGroup[group.key] ?? 1,
-                        pageSize,
-                        showSizeChanger: true,
-                        pageSizeOptions: PAGE_SIZE_OPTIONS,
-                        onChange: (page, size) => {
-                          if (size !== pageSize) {
-                            setPageSize(size)
-                            return
-                          }
-                          setPageByGroup((prev) => ({ ...prev, [group.key]: page }))
-                        },
-                      }
-                    : false
-                }
-                tableLayout="fixed"
-                scroll={{ x: 1280 }}
-                columns={columns}
-              />
-            </div>
-          ))
-        )}
-      </Space>
+    <div className="fade-up">
+      <div className="toolbar">
+        <Input
+          allowClear
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={showOwner ? 'Имя файла или владелец' : 'Имя файла'}
+          className="toolbar__search"
+          aria-label="Поиск документа"
+        />
+        <div className="toolbar__spacer" />
+        <div className="filter-chips" role="group" aria-label="Тип документа">
+          {TYPE_OPTIONS.filter((option) => option.key === 'all' || typeCounts[option.key] > 0).map(
+            (option) => (
+              <button
+                key={option.key}
+                type="button"
+                className={`chip${typeFilter === option.key ? ' is-active' : ''}`}
+                onClick={() => setTypeFilter(option.key)}
+                aria-pressed={typeFilter === option.key}
+              >
+                {option.label}
+                <span className="chip__count">{typeCounts[option.key]}</span>
+              </button>
+            ),
+          )}
+        </div>
+      </div>
+
+      <div className="panel panel--table">
+        <Table<DocumentListItem>
+          className="doc-table"
+          rowKey="id"
+          loading={loading}
+          dataSource={filtered}
+          columns={columns}
+          tableLayout="fixed"
+          scroll={{ x: 1080 }}
+          locale={{ emptyText: <Empty description="Ничего не найдено" /> }}
+          pagination={{
+            current: page,
+            pageSize,
+            showSizeChanger: true,
+            pageSizeOptions: [20, 50, 100],
+            showTotal: (total) => `Всего ${total}`,
+            onChange: (nextPage, nextSize) => {
+              if (nextSize !== pageSize) {
+                setPageSize(nextSize)
+                setPage(1)
+                return
+              }
+              setPage(nextPage)
+            },
+          }}
+        />
+      </div>
     </div>
   )
 }

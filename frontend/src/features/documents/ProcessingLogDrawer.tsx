@@ -1,4 +1,4 @@
-import { Drawer, Timeline, Typography, theme } from 'antd'
+import { Drawer, Timeline, Typography } from 'antd'
 import dayjs from 'dayjs'
 import type { ProcessingLogEntry } from '../../shared/api/types'
 
@@ -20,18 +20,10 @@ function colorFor(level: string): string {
 }
 
 export function ProcessingLogDrawer({ open, onClose, entries }: Props) {
-  const { token } = theme.useToken()
   const items = [...(entries || [])].reverse()
 
   return (
-    <Drawer
-      title="Лог обработки"
-      placement="right"
-      width={460}
-      open={open}
-      onClose={onClose}
-      styles={{ body: { background: token.colorBgLayout } }}
-    >
+    <Drawer title="Лог обработки" placement="right" width={460} open={open} onClose={onClose}>
       {items.length === 0 ? (
         <Typography.Text type="secondary">Пока нет записей</Typography.Text>
       ) : (

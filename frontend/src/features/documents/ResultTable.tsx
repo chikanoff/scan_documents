@@ -237,20 +237,12 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
         : []
 
   const headerBlock = (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-        gap: 8,
-      }}
-    >
+    <div className="result-header-grid">
       {headerFields.map(([key, label]) => {
         const fieldHint: FieldHint | undefined = math?.hints[key] ?? receipt?.hints[key]
         return (
-          <label key={key} style={{ display: 'grid', gap: 4 }}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {label}
-            </Typography.Text>
+          <label key={key} className="result-field">
+            <span className="result-field__label">{label}</span>
             <Input
               size="small"
               status={fieldHint?.ok === false ? 'error' : undefined}
@@ -258,12 +250,19 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
               onChange={(event) => setHeader(key, event.target.value)}
             />
             {fieldHint && (
-              <Typography.Text
-                style={{ fontSize: 12 }}
-                type={fieldHint.ok === false ? 'danger' : fieldHint.ok ? 'success' : 'secondary'}
+              <span
+                className="result-field__hint"
+                style={{
+                  color:
+                    fieldHint.ok === false
+                      ? 'var(--error)'
+                      : fieldHint.ok
+                        ? 'var(--success)'
+                        : 'var(--ink-muted)',
+                }}
               >
                 {fieldHint.text}
-              </Typography.Text>
+              </span>
             )}
           </label>
         )
@@ -329,6 +328,7 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
           pagination={pagination}
           dataSource={rows}
           rowKey="key"
+          scroll={{ x: 560 }}
           rowClassName={(record) =>
             issueByIndex.has(record.__index) ? 'result-row-warn' : ''
           }
@@ -442,6 +442,7 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
           dataSource={items}
           rowKey="key"
           tableLayout="fixed"
+          scroll={{ x: 680 }}
           rowClassName={(record) =>
             issueByIndex.has(record.__index) ? 'result-row-warn' : ''
           }
