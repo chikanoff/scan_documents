@@ -11,7 +11,7 @@ import {
 } from 'antd'
 import { SaveOutlined, WarningOutlined } from '@ant-design/icons'
 import type { DocumentType } from '../../shared/api/types'
-import { findDataIssues } from './rowIssues'
+import { findDataIssues, formatMoney, formatNumber, receiptMath, weighingMath, type FieldHint } from './rowIssues'
 
 interface Props {
   documentType: DocumentType
@@ -22,8 +22,77 @@ interface Props {
 
 type RowRecord = Record<string, unknown> & { key: string }
 
+const NUMERIC_HEADER_KEYS = new Set([
+  'total_heads',
+  'total_gain_kg',
+  'total_gain_reported',
+  'average_gain_per_head',
+  'total_amount',
+  'total_vat',
+  'total_weight_previous_kg',
+  'total_weight_current_kg',
+  'cash_tendered',
+  'change',
+  'bonuses',
+])
+
+const NUMERIC_ROW_KEYS = new Set([
+  'heads',
+  'weight_previous_kg',
+  'weight_current_kg',
+  'gain_kg',
+  'quantity',
+  'unit_price',
+  'amount',
+  'vat_per_unit',
+  'vat_rate',
+])
+
 function cloneData(data: Record<string, unknown>): Record<string, unknown> {
   return JSON.parse(JSON.stringify(data)) as Record<string, unknown>
+}
+
+/** Точка и запятая — десятичный разделитель. Незаконченный ввод («31.») не схлопывается в число. */
+function commitNumeric(value: string): unknown {
+  const normalized = value.trim().replace(',', '.')
+  if (normalized === '') return null
+  if (!/^-?\d*\.?\d*$/.test(normalized)) return normalized
+  const incomplete =
+    normalized === '-' ||
+    normalized === '.' ||
+    normalized === '-.' ||
+    normalized.endsWith('.') ||
+    /\.\d*0$/.test(normalized)
+  if (incomplete) return normalized
+  const parsed = Number(normalized)
+  return Number.isFinite(parsed) ? parsed : normalized
+}
+
+function finalizeNumeric(value: unknown): unknown {
+  if (typeof value !== 'string') return value
+  const normalized = value.trim().replace(',', '.')
+  if (normalized === '' || normalized === '-' || normalized === '.' || normalized === '-.') return null
+  const parsed = Number(normalized)
+  return Number.isFinite(parsed) ? parsed : value
+}
+
+function finalizeDraft(data: Record<string, unknown>): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...data }
+  for (const key of NUMERIC_HEADER_KEYS) {
+    if (key in next) next[key] = finalizeNumeric(next[key])
+  }
+  for (const collection of ['rows', 'items'] as const) {
+    const list = next[collection]
+    if (!Array.isArray(list)) continue
+    next[collection] = list.map((row) => {
+      const copy = { ...(row as Record<string, unknown>) }
+      for (const key of NUMERIC_ROW_KEYS) {
+        if (key in copy) copy[key] = finalizeNumeric(copy[key])
+      }
+      return copy
+    })
+  }
+  return next
 }
 
 function EditableCell({
@@ -41,7 +110,7 @@ function EditableCell({
       value={value == null ? '' : String(value)}
       status={warn ? 'error' : undefined}
       onChange={(event) => onChange(event.target.value)}
-      style={{ minWidth: 64 }}
+      style={{ width: '100%', minWidth: 0 }}
     />
   )
 }
@@ -59,6 +128,14 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
   }, [data])
 
   const issues = useMemo(() => findDataIssues(documentType, draft), [documentType, draft])
+  const math = useMemo(
+    () => (documentType === 'weighing_sheet_306' ? weighingMath(draft) : null),
+    [documentType, draft],
+  )
+  const receipt = useMemo(
+    () => (documentType === 'cash_receipt' ? receiptMath(draft) : null),
+    [documentType, draft],
+  )
 
   const issueByIndex = useMemo(() => {
     const map = new Map<number, string[]>()
@@ -72,28 +149,10 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
     return <Empty description="Структурированных данных пока нет" />
   }
 
-  const numericHeaderKeys = new Set([
-    'total_heads',
-    'total_gain_kg',
-    'total_gain_reported',
-    'average_gain_per_head',
-    'total_amount',
-    'total_vat',
-    'total_weight_previous_kg',
-    'total_weight_current_kg',
-    'cash_tendered',
-    'change',
-    'bonuses',
-  ])
-
   const setHeader = (key: string, value: string) => {
     setDraft((prev) => {
       if (!prev) return prev
-      let next: unknown = value
-      if (numericHeaderKeys.has(key)) {
-        if (value.trim() === '') next = null
-        else if (!Number.isNaN(Number(value))) next = Number(value)
-      }
+      const next = NUMERIC_HEADER_KEYS.has(key) ? commitNumeric(value) : value
       return { ...prev, [key]: next }
     })
     setDirty(true)
@@ -104,24 +163,7 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
       if (!prev) return prev
       const list = [...((prev[collection] as Array<Record<string, unknown>>) || [])]
       const row = { ...(list[index] || {}) }
-      const numericKeys = new Set([
-        'heads',
-        'weight_previous_kg',
-        'weight_current_kg',
-        'gain_kg',
-        'quantity',
-        'unit_price',
-        'amount',
-        'vat_per_unit',
-        'vat_rate',
-      ])
-      if (numericKeys.has(key) && value.trim() !== '' && !Number.isNaN(Number(value))) {
-        row[key] = Number(value)
-      } else if (numericKeys.has(key) && value.trim() === '') {
-        row[key] = null
-      } else {
-        row[key] = value
-      }
+      row[key] = NUMERIC_ROW_KEYS.has(key) ? commitNumeric(value) : value
       list[index] = row
       return { ...prev, [collection]: list }
     })
@@ -130,7 +172,7 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
 
   const save = async () => {
     if (!draft || !onSave) return
-    await onSave(draft)
+    await onSave(finalizeDraft(draft))
     setDirty(false)
   }
 
@@ -202,18 +244,30 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
         gap: 8,
       }}
     >
-      {headerFields.map(([key, label]) => (
-        <label key={key} style={{ display: 'grid', gap: 4 }}>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {label}
-          </Typography.Text>
-          <Input
-            size="small"
-            value={draft[key] == null ? '' : String(draft[key])}
-            onChange={(event) => setHeader(key, event.target.value)}
-          />
-        </label>
-      ))}
+      {headerFields.map(([key, label]) => {
+        const fieldHint: FieldHint | undefined = math?.hints[key] ?? receipt?.hints[key]
+        return (
+          <label key={key} style={{ display: 'grid', gap: 4 }}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {label}
+            </Typography.Text>
+            <Input
+              size="small"
+              status={fieldHint?.ok === false ? 'error' : undefined}
+              value={draft[key] == null ? '' : String(draft[key])}
+              onChange={(event) => setHeader(key, event.target.value)}
+            />
+            {fieldHint && (
+              <Typography.Text
+                style={{ fontSize: 12 }}
+                type={fieldHint.ok === false ? 'danger' : fieldHint.ok ? 'success' : 'secondary'}
+              >
+                {fieldHint.text}
+              </Typography.Text>
+            )}
+          </label>
+        )
+      })}
     </div>
   )
 
@@ -240,9 +294,11 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
           message={`Строк с возможными ошибками: ${issues.rows.length}`}
           description="Ошибочные строки подсвечены в таблице. Наведите на иконку предупреждения — увидите причину."
         />
-      ) : (
+      ) : issues.header.length > 0 ? null : (
         <Typography.Text type="secondary">
-          Автопроверка строк: явных арифметических ошибок не найдено. Можно править поля вручную.
+          {documentType === 'cash_receipt'
+            ? 'Суммы позиций, итог, НДС и оплата между собой сходятся. Это не сверка с чеком: если цифра прочитана неверно и остальные поля с ней согласованы, проверка этого не увидит.'
+            : 'Суммы распознанных чисел между собой сходятся. Это не сверка с бланком: если цифра прочитана неверно, но прирост и итог с ней согласованы, проверка этого не увидит.'}
         </Typography.Text>
       )}
     </>
@@ -276,6 +332,16 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
           rowClassName={(record) =>
             issueByIndex.has(record.__index) ? 'result-row-warn' : ''
           }
+          summary={() => (
+            <Table.Summary.Row>
+              <Table.Summary.Cell index={0} />
+              <Table.Summary.Cell index={1}>Сумма строк</Table.Summary.Cell>
+              <Table.Summary.Cell index={2}>{formatNumber(math?.heads ?? 0)}</Table.Summary.Cell>
+              <Table.Summary.Cell index={3}>{formatNumber(math?.previous ?? 0)}</Table.Summary.Cell>
+              <Table.Summary.Cell index={4}>{formatNumber(math?.current ?? 0)}</Table.Summary.Cell>
+              <Table.Summary.Cell index={5}>{formatNumber(math?.gain ?? 0)}</Table.Summary.Cell>
+            </Table.Summary.Row>
+          )}
           columns={[
             {
               title: '',
@@ -375,9 +441,24 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
           pagination={items.length > 10 ? pagination : false}
           dataSource={items}
           rowKey="key"
+          tableLayout="fixed"
           rowClassName={(record) =>
             issueByIndex.has(record.__index) ? 'result-row-warn' : ''
           }
+          summary={() => (
+            <Table.Summary.Row>
+              <Table.Summary.Cell index={0} />
+              <Table.Summary.Cell index={1}>Сумма позиций</Table.Summary.Cell>
+              <Table.Summary.Cell index={2} />
+              <Table.Summary.Cell index={3} />
+              <Table.Summary.Cell index={4} />
+              <Table.Summary.Cell index={5}>{formatMoney(receipt?.itemsSum ?? 0)}</Table.Summary.Cell>
+              <Table.Summary.Cell index={6}>
+                {receipt?.vatSum == null ? '' : formatMoney(receipt.vatSum)}
+              </Table.Summary.Cell>
+              <Table.Summary.Cell index={7} />
+            </Table.Summary.Row>
+          )}
           columns={[
             {
               title: '',
@@ -448,6 +529,30 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
                   value={value}
                   warn={issueByIndex.has(record.__index)}
                   onChange={(next) => setRowField('items', record.__index, 'amount', next)}
+                />
+              ),
+            },
+            {
+              title: 'НДС за ед.',
+              dataIndex: 'vat_per_unit',
+              width: 110,
+              render: (value, record) => (
+                <EditableCell
+                  value={value}
+                  warn={issueByIndex.has(record.__index)}
+                  onChange={(next) => setRowField('items', record.__index, 'vat_per_unit', next)}
+                />
+              ),
+            },
+            {
+              title: 'НДС, %',
+              dataIndex: 'vat_rate',
+              width: 80,
+              render: (value, record) => (
+                <EditableCell
+                  value={value}
+                  warn={issueByIndex.has(record.__index)}
+                  onChange={(next) => setRowField('items', record.__index, 'vat_rate', next)}
                 />
               ),
             },
