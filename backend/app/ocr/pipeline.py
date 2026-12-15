@@ -1,20 +1,26 @@
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, TypeVar
 from uuid import UUID
 
 from pydantic import ValidationError
 
+from app.core.config import get_settings
 from app.models.document import DocumentType, OcrEngine
 from app.ocr.chandra import ChandraClient
 from app.ocr.json_utils import extract_json_object
 from app.ocr.openrouter import OpenRouterClient
 from app.ocr.progress import ProgressReporter
 from app.ocr.render import render_document_pages
+from app.ocr.slots import ChandraSlot
 from app.templates.detect import detect_document_type
 from app.templates.registry import get_template
+
+_T = TypeVar("_T")
 
 
 @dataclass
@@ -41,6 +47,20 @@ class PipelineResult:
         self.engine = self.json_engine or self.ocr_engine
 
 
+def _run_ordered(items: list[_T], fn: Callable[[_T], Any], workers: int) -> list[Any]:
+    if not items:
+        return []
+    pool_size = max(1, min(workers, len(items)))
+    if pool_size == 1:
+        return [fn(item) for item in items]
+    results: list[Any] = [None] * len(items)
+    with ThreadPoolExecutor(max_workers=pool_size) as pool:
+        futures = {pool.submit(fn, item): index for index, item in enumerate(items)}
+        for future in as_completed(futures):
+            results[futures[future]] = future.result()
+    return results
+
+
 def _parse_page_json(raw: str, template) -> dict[str, Any]:
     data = extract_json_object(raw)
     model = template.schema_model()
@@ -62,7 +82,12 @@ def process_document(
     report(f"Рендер страниц: {source_path.name}", progress=5, step="render")
     rendered = render_document_pages(document_id, source_path)
     page_count = len(rendered)
-    report(f"Страниц к обработке: {page_count}", progress=8, step="render")
+    page_workers = max(1, get_settings().chandra_parallel)
+    report(
+        f"Страниц к обработке: {page_count}, одновременно до {page_workers}",
+        progress=8,
+        step="render",
+    )
 
     pages: list[PageResult] = []
     chandra_ok = chandra.health().startswith("ok")
@@ -73,30 +98,42 @@ def process_document(
     )
 
     if chandra_ok:
-        ocr_error: str | None = None
-        for index, (page_number, preview, ocr_path) in enumerate(rendered):
-            # OCR занимает основную долю прогресса: 10% → 55%
-            pct = 10 + int((index / max(page_count, 1)) * 45)
-            report(
-                f"Chandra OCR: страница {page_number}/{page_count}",
-                progress=pct,
-                step="ocr",
-                ocr_engine=OcrEngine.chandra,
-            )
+        ocr_done = 0
+        ocr_lock = threading.Lock()
+
+        def ocr_page(item: tuple[int, Path, Path]) -> tuple[PageResult, str | None]:
+            nonlocal ocr_done
+            page_number, preview, ocr_path = item
             html = None
+            error = None
             try:
-                html = chandra.ocr_image_to_html(ocr_path)
-                html_len = len(html or "")
+                with ChandraSlot(page_workers):
+                    report(
+                        f"Chandra OCR: страница {page_number}/{page_count}",
+                        step="ocr",
+                        ocr_engine=OcrEngine.chandra,
+                    )
+                    html = chandra.ocr_image_to_html(ocr_path)
+            except Exception as exc:  # noqa: BLE001
+                error = f"Chandra OCR failed on page {page_number}: {exc}"
+            with ocr_lock:
+                ocr_done += 1
+                pct = 10 + int((ocr_done / max(page_count, 1)) * 45)
+            if error:
+                report(error, progress=pct, step="ocr", level="error")
+            else:
                 report(
-                    f"Страница {page_number}: HTML получен ({html_len} символов)",
-                    progress=10 + int(((index + 1) / max(page_count, 1)) * 45),
+                    f"Страница {page_number}: HTML получен ({len(html or '')} символов)",
+                    progress=pct,
                     step="ocr",
                     ocr_engine=OcrEngine.chandra,
                 )
-            except Exception as exc:  # noqa: BLE001
-                ocr_error = f"Chandra OCR failed on page {page_number}: {exc}"
-                report(ocr_error, progress=None, step="ocr", level="error")
-            pages.append(PageResult(page_number, preview, ocr_path, html))
+            return PageResult(page_number, preview, ocr_path, html), error
+
+        ocr_results = _run_ordered(rendered, ocr_page, page_workers)
+        pages = [item[0] for item in ocr_results]
+        ocr_errors = [item[1] for item in ocr_results if item[1]]
+        ocr_error = "; ".join(ocr_errors) if ocr_errors else None
 
         if not any(page.html for page in pages):
             report(
@@ -180,37 +217,50 @@ def process_document(
         )
 
     html_pages = [p for p in pages if p.html]
-    page_payloads: list[dict[str, Any]] = []
-    parse_errors: list[str] = []
-    for index, page in enumerate(html_pages):
-        pct = 60 + int((index / max(len(html_pages), 1)) * 25)
+    json_done = 0
+    json_lock = threading.Lock()
+
+    def page_to_json(page: PageResult) -> tuple[dict[str, Any] | None, str | None]:
+        nonlocal json_done
         report(
             f"OpenRouter HTML→JSON: страница {page.page_number}",
-            progress=pct,
             step="html_to_json",
             ocr_engine=OcrEngine.chandra,
             json_engine=OcrEngine.openrouter,
         )
+        payload = None
+        error = None
         try:
             raw = openrouter.html_to_json(
                 html=page.html or "",
                 prompt=template.json_prompt(),
                 schema_hint=template.schema_hint(),
             )
-            page_payloads.append(_parse_page_json(raw, template))
-            report(
-                f"Страница {page.page_number}: JSON из HTML готов",
-                progress=60 + int(((index + 1) / max(len(html_pages), 1)) * 25),
-                step="html_to_json",
-                json_engine=OcrEngine.openrouter,
-            )
+            payload = _parse_page_json(raw, template)
         except Exception as exc:  # noqa: BLE001
-            parse_errors.append(f"Страница {page.page_number}: {exc}")
+            error = f"Страница {page.page_number}: {exc}"
+        with json_lock:
+            json_done += 1
+            pct = 60 + int((json_done / max(len(html_pages), 1)) * 25)
+        if error:
             report(
-                f"Страница {page.page_number}: ошибка HTML→JSON — {exc}",
+                f"Страница {page.page_number}: ошибка HTML→JSON — {error.split(': ', 1)[-1]}",
+                progress=pct,
                 step="html_to_json",
                 level="warning",
             )
+        else:
+            report(
+                f"Страница {page.page_number}: JSON из HTML готов",
+                progress=pct,
+                step="html_to_json",
+                json_engine=OcrEngine.openrouter,
+            )
+        return payload, error
+
+    json_results = _run_ordered(html_pages, page_to_json, page_workers)
+    page_payloads = [item[0] for item in json_results if item[0] is not None]
+    parse_errors = [item[1] for item in json_results if item[1]]
 
     if not page_payloads:
         report(

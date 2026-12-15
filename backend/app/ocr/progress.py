@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from datetime import datetime, timezone
 from typing import Any, Callable
 from uuid import UUID
@@ -21,8 +22,29 @@ class ProgressReporter:
         self.progress = 0
         self.ocr_engine: OcrEngine | None = None
         self.json_engine: OcrEngine | None = None
+        self._lock = threading.Lock()
 
     def emit(
+        self,
+        message: str,
+        *,
+        progress: int | None = None,
+        step: str | None = None,
+        level: str = "info",
+        ocr_engine: OcrEngine | None = None,
+        json_engine: OcrEngine | None = None,
+    ) -> None:
+        with self._lock:
+            self._emit(
+                message,
+                progress=progress,
+                step=step,
+                level=level,
+                ocr_engine=ocr_engine,
+                json_engine=json_engine,
+            )
+
+    def _emit(
         self,
         message: str,
         *,
