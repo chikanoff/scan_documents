@@ -1,28 +1,29 @@
-import { useState } from 'react'
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { Button, Drawer, Switch, Tooltip } from 'antd'
+import { useState } from "react";
+import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Button, Drawer, Switch, Tooltip } from "antd";
 import {
   FileTextOutlined,
   FolderOpenOutlined,
   LogoutOutlined,
   MenuOutlined,
   TeamOutlined,
-} from '@ant-design/icons'
-import { useThemeMode } from './theme'
-import { useAuth } from '../shared/auth'
+} from "@ant-design/icons";
+import { useThemeMode } from "./theme";
+import { useAuth } from "../shared/auth";
 
 function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
-  const { mode, toggle } = useThemeMode()
-  const { user, logout } = useAuth()
-  const navigate = useNavigate()
-  const initial = (user?.username ?? '?').slice(0, 1)
+  const { mode, toggle } = useThemeMode();
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const initial = (user?.username ?? "?").slice(0, 1);
 
   const onLogout = async () => {
-    await logout()
-    navigate('/login', { replace: true })
-  }
+    await logout();
+    navigate("/login", { replace: true });
+  };
 
-  const navClass = ({ isActive }: { isActive: boolean }) => `nav__item${isActive ? ' is-active' : ''}`
+  const navClass = ({ isActive }: { isActive: boolean }) =>
+    `nav__item${isActive ? " is-active" : ""}`;
 
   return (
     <>
@@ -31,8 +32,8 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
           <FileTextOutlined />
         </span>
         <span className="brand__text">
-          <span className="brand__title">Оцифровка</span>
-          <span className="brand__sub">документов</span>
+          <span className="brand__title">Оцифровка документов</span>
+          <span className="brand__sub"></span>
         </span>
       </Link>
 
@@ -42,7 +43,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
           <FolderOpenOutlined />
           <span>Документы</span>
         </NavLink>
-        {user?.role === 'admin' && (
+        {user?.role === "admin" && (
           <NavLink to="/users" className={navClass} onClick={onNavigate}>
             <TeamOutlined />
             <span>Пользователи</span>
@@ -54,12 +55,14 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
 
       <div className="sidebar__footer">
         <div className="theme-toggle">
-          <span>{mode === 'dark' ? 'Тёмная тема' : 'Светлая тема'}</span>
+          <span>{mode === "dark" ? "Тёмная тема" : "Светлая тема"}</span>
           <Switch
             size="small"
-            checked={mode === 'dark'}
+            checked={mode === "dark"}
             onChange={toggle}
-            aria-label={mode === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}
+            aria-label={
+              mode === "dark" ? "Включить светлую тему" : "Включить тёмную тему"
+            }
           />
         </div>
         <div className="account">
@@ -67,7 +70,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
           <div className="account__body">
             <div className="account__name">{user?.username}</div>
             <div className="account__role">
-              {user?.role === 'admin' ? 'Администратор' : 'Пользователь'}
+              {user?.role === "admin" ? "Администратор" : "Пользователь"}
             </div>
           </div>
           <Tooltip title="Выйти">
@@ -82,11 +85,11 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
         </div>
       </div>
     </>
-  )
+  );
 }
 
 export function AppLayout() {
-  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   return (
     <div className="app-shell">
@@ -128,5 +131,5 @@ export function AppLayout() {
         </div>
       </Drawer>
     </div>
-  )
+  );
 }
