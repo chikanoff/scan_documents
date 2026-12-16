@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_session
 from app.models.user import User
-from app.schemas.documents import DocumentDetail, DocumentListItem, DocumentPatch
+from app.schemas.documents import DocumentDetail, DocumentJsonExport, DocumentListItem, DocumentPatch
 from app.services import documents as documents_service
 
 router = APIRouter()
@@ -29,6 +29,16 @@ async def upload_documents(
     user: User = Depends(get_current_user),
 ) -> list[DocumentDetail]:
     return await documents_service.upload_documents(db, files, user)
+
+
+@router.post("/export.json")
+def export_json_bundle(
+    body: DocumentJsonExport,
+    db: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+) -> Response:
+    payload, media_type, _filename, headers = documents_service.export_json_bundle(db, body.ids, user)
+    return Response(content=payload, media_type=media_type, headers=headers)
 
 
 @router.get("/{document_id}", response_model=DocumentDetail)

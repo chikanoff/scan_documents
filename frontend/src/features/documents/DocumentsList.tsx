@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, Empty, Input, Popconfirm, Table } from 'antd'
+import { Button, Empty, Input, Popconfirm, Table, message } from 'antd'
 import type { TableColumnsType } from 'antd'
 import {
   DeleteOutlined,
+  DownloadOutlined,
   FileSearchOutlined,
   FileTextOutlined,
   ShoppingOutlined,
@@ -22,9 +23,11 @@ interface Props {
   items: DocumentListItem[]
   loading?: boolean
   deletingId?: string | null
+  exporting?: boolean
   showOwner?: boolean
   status: StatusFilter
   onDelete?: (id: string) => void
+  onDownloadJson?: (ids: string[]) => Promise<void>
 }
 
 const TYPE_OPTIONS: Array<{ key: TypeFilter; label: string }> = [
@@ -58,18 +61,25 @@ function typeVisual(type: DocumentType): { icon: ReactNode; tone: Tone } {
   }
 }
 
+function canExport(item: DocumentListItem): boolean {
+  return item.status === 'ready'
+}
+
 export function DocumentsList({
   items,
   loading,
   deletingId,
+  exporting,
   showOwner,
   status,
   onDelete,
+  onDownloadJson,
 }: Props) {
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
+  const [selected, setSelected] = useState<string[]>([])
 
   const typeCounts = useMemo(() => {
     const counts: Record<TypeFilter, number> = {
@@ -102,6 +112,23 @@ export function DocumentsList({
   useEffect(() => {
     setPage(1)
   }, [query, status, typeFilter, pageSize])
+
+  useEffect(() => {
+    const ready = new Set(items.filter(canExport).map((item) => item.id))
+    setSelected((prev) => prev.filter((id) => ready.has(id)))
+  }, [items])
+
+  const download = async () => {
+    if (!onDownloadJson || selected.length === 0) return
+    try {
+      await onDownloadJson(selected)
+      const count = selected.length
+      setSelected([])
+      message.success(count === 1 ? 'JSON скачан' : `Скачан архив: ${count} документов`)
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : 'Не удалось скачать JSON')
+    }
+  }
 
   const columns = useMemo<TableColumnsType<DocumentListItem>>(() => {
     const base: TableColumnsType<DocumentListItem> = [
@@ -221,6 +248,15 @@ export function DocumentsList({
           className="toolbar__search"
           aria-label="Поиск документа"
         />
+        <Button
+          icon={<DownloadOutlined />}
+          disabled={selected.length === 0}
+          loading={exporting}
+          onClick={() => void download()}
+        >
+          Скачать JSON{selected.length > 0 ? ` (${selected.length})` : ''}
+        </Button>
+        <span className="toolbar__hint">Только документы со статусом «Готово»</span>
         <div className="toolbar__spacer" />
         <div className="filter-chips" role="group" aria-label="Тип документа">
           {TYPE_OPTIONS.filter((option) => option.key === 'all' || typeCounts[option.key] > 0).map(
@@ -248,7 +284,32 @@ export function DocumentsList({
           dataSource={filtered}
           columns={columns}
           tableLayout="fixed"
-          scroll={{ x: 1080 }}
+          scroll={{ x: 1120 }}
+          rowSelection={{
+            selectedRowKeys: selected,
+            preserveSelectedRowKeys: true,
+            onChange: (keys) => {
+              const ready = new Set(items.filter(canExport).map((item) => item.id))
+              setSelected(keys.map(String).filter((id) => ready.has(id)))
+            },
+            getCheckboxProps: (row) => ({
+              disabled: !canExport(row),
+              title: canExport(row)
+                ? 'Скачать JSON'
+                : 'Скачать можно после сверки, когда статус «Готово»',
+            }),
+            selections: [
+              Table.SELECTION_ALL,
+              Table.SELECTION_INVERT,
+              {
+                key: 'ready',
+                text: 'Все готовые',
+                onSelect: () => {
+                  setSelected(filtered.filter(canExport).map((item) => item.id))
+                },
+              },
+            ],
+          }}
           locale={{ emptyText: <Empty description="Ничего не найдено" /> }}
           pagination={{
             current: page,

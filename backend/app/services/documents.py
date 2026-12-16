@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import io
+import json
 import mimetypes
+import re
 import uuid
+import zipfile
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import HTTPException, UploadFile
@@ -172,6 +177,77 @@ def export_json(db: Session, document_id: UUID, user: User) -> dict[str, Any]:
     if doc.result_json is None:
         raise HTTPException(status_code=404, detail="JSON ещё не готов")
     return doc.result_json
+
+
+_UNSAFE_FILENAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def _json_stem(original: str) -> str:
+    stem = Path(original).stem.strip().rstrip(".")
+    stem = _UNSAFE_FILENAME.sub("_", stem)
+    stem = re.sub(r"\s+", " ", stem).strip(" .")
+    return stem[:100] or "document"
+
+
+def _attachment_headers(filename: str, fallback: str) -> dict[str, str]:
+    return {
+        "Content-Disposition": (
+            f'attachment; filename="{fallback}"; filename*=UTF-8\'\'{quote(filename)}'
+        )
+    }
+
+
+def export_json_bundle(
+    db: Session, document_ids: list[UUID], user: User
+) -> tuple[bytes, str, str, dict[str, str]]:
+    docs: list[Document] = []
+    seen: set[UUID] = set()
+    for document_id in document_ids:
+        if document_id in seen:
+            continue
+        seen.add(document_id)
+        docs.append(get_document(db, document_id, user))
+
+    blocked = [
+        doc.original_filename
+        for doc in docs
+        if doc.status != DocumentStatus.ready or doc.result_json is None
+    ]
+    if blocked:
+        shown = ", ".join(blocked[:5])
+        extra = f" и ещё {len(blocked) - 5}" if len(blocked) > 5 else ""
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Скачать JSON можно только у сверенных документов со статусом «Готово». "
+                f"Не подходят: {shown}{extra}."
+            ),
+        )
+
+    if len(docs) == 1:
+        doc = docs[0]
+        filename = f"{_json_stem(doc.original_filename)}.json"
+        payload = json.dumps(doc.result_json, ensure_ascii=False, indent=2).encode("utf-8")
+        return payload, "application/json", filename, _attachment_headers(filename, "document.json")
+
+    buf = io.BytesIO()
+    used: dict[str, int] = {}
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for doc in docs:
+            stem = _json_stem(doc.original_filename)
+            used[stem] = used.get(stem, 0) + 1
+            name = f"{stem}.json" if used[stem] == 1 else f"{stem}-{used[stem]}.json"
+            archive.writestr(
+                name,
+                json.dumps(doc.result_json, ensure_ascii=False, indent=2),
+            )
+    filename = "документы.zip"
+    return (
+        buf.getvalue(),
+        "application/zip",
+        filename,
+        _attachment_headers(filename, "documents.zip"),
+    )
 
 
 def export_xlsx(db: Session, document_id: UUID, user: User) -> tuple[bytes, str]:

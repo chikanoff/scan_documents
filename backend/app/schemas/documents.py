@@ -63,6 +63,10 @@ class DocumentPatch(BaseModel):
     result_json: dict[str, Any] = Field(..., description="Edited structured document JSON")
 
 
+class DocumentJsonExport(BaseModel):
+    ids: list[UUID] = Field(min_length=1, max_length=200)
+
+
 class HealthOut(BaseModel):
     status: str
     chandra: str

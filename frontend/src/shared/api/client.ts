@@ -1,16 +1,39 @@
+import { friendlyError } from '../friendlyError'
 import type { AuthUser, DocumentDetail, DocumentListItem, HealthOut, UserRole } from './types'
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, { ...init, credentials: 'include' })
-  if (!response.ok) {
-    let detail = response.statusText
+async function fail(response: Response): Promise<never> {
+  let detail: string | null = null
+  try {
+    const data = (await response.json()) as { detail?: unknown }
+    detail = typeof data.detail === 'string' ? data.detail : null
+  } catch {
+    /* ignore */
+  }
+  throw new Error(friendlyError(detail, response.status))
+}
+
+function downloadName(header: string | null): string {
+  const starred = header?.match(/filename\*=UTF-8''([^;]+)/i)
+  if (starred?.[1]) {
     try {
-      const data = await response.json()
-      detail = data.detail ?? JSON.stringify(data)
+      return decodeURIComponent(starred[1])
     } catch {
-      /* ignore */
+      return starred[1]
     }
-    throw new Error(typeof detail === 'string' ? detail : 'Ошибка запроса')
+  }
+  const plain = header?.match(/filename="([^"]+)"/i)
+  return plain?.[1] || 'документы.zip'
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(path, { ...init, credentials: 'include' })
+  } catch {
+    throw new Error('Нет связи с сервером. Проверьте подключение и попробуйте ещё раз.')
+  }
+  if (!response.ok) {
+    await fail(response)
   }
   if (response.status === 204) {
     return undefined as T
@@ -63,4 +86,27 @@ export const api = {
     }),
   downloadJsonUrl: (id: string) => `/api/documents/${id}/download.json`,
   downloadXlsxUrl: (id: string) => `/api/documents/${id}/download.xlsx`,
+  downloadDocumentsJson: async (ids: string[]) => {
+    let response: Response
+    try {
+      response = await fetch('/api/documents/export.json', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      })
+    } catch {
+      throw new Error('Нет связи с сервером. Проверьте подключение и попробуйте ещё раз.')
+    }
+    if (!response.ok) await fail(response)
+    const blob = await response.blob()
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = downloadName(response.headers.get('Content-Disposition'))
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  },
 }
