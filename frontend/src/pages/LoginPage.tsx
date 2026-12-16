@@ -1,21 +1,21 @@
-import { useState } from 'react'
-import { Navigate } from 'react-router-dom'
-import { Button, Form, Input } from 'antd'
+import { useState } from "react";
+import { Navigate } from "react-router-dom";
+import { Button, Form, Input } from "antd";
 import {
   CheckCircleOutlined,
   ExportOutlined,
   FileTextOutlined,
   ScanOutlined,
-} from '@ant-design/icons'
-import { useAuth } from '../shared/auth'
+} from "@ant-design/icons";
+import { useAuth } from "../shared/auth";
 
 export function LoginPage() {
-  const { user, loading, login } = useAuth()
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { user, loading, login } = useAuth();
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   if (!loading && user) {
-    return <Navigate to="/" replace />
+    return <Navigate to="/" replace />;
   }
 
   return (
@@ -27,22 +27,25 @@ export function LoginPage() {
           </span>
           <span className="login__brand-text">
             <span className="login__brand-title">Оцифровка документов</span>
-            <span className="login__brand-sub">Сканы → проверенные таблицы</span>
+            <span className="login__brand-sub">
+              Сканы → проверенные таблицы
+            </span>
           </span>
         </div>
 
         <div className="login__pitch">
           <h1>Сканы становятся проверенными таблицами</h1>
           <p>
-            Загрузите ведомости и чеки — сервис распознает поля, сверит суммы и покажет, где нужна
-            ваша проверка.
+            Загрузите документы - сервис оцифрует их, определит тип документа и
+            покажет, где нужна ваша проверка. В результате вы получите
+            электронный вариант документа.
           </p>
           <ul className="login__features">
             <li className="login__feature">
               <span className="login__feature-icon">
                 <ScanOutlined />
               </span>
-              Распознавание бланков и чеков
+              Распознавание документов
             </li>
             <li className="login__feature">
               <span className="login__feature-icon">
@@ -65,33 +68,45 @@ export function LoginPage() {
       <section className="login__panel">
         <div className="login__card">
           <h2>Вход в систему</h2>
-          <p className="login__card-sub">Введите логин и пароль, чтобы продолжить работу.</p>
+          <p className="login__card-sub">
+            Введите логин и пароль, чтобы продолжить работу.
+          </p>
           <Form
             layout="vertical"
             requiredMark={false}
-            onFinish={async (values: { username: string; password: string }) => {
+            onFinish={async (values: {
+              username: string;
+              password: string;
+            }) => {
               try {
-                setSubmitting(true)
-                setError(null)
-                await login(values.username, values.password)
+                setSubmitting(true);
+                setError(null);
+                await login(values.username, values.password);
               } catch (err) {
-                setError(err instanceof Error ? err.message : 'Не удалось войти')
+                setError(
+                  err instanceof Error ? err.message : "Не удалось войти",
+                );
               } finally {
-                setSubmitting(false)
+                setSubmitting(false);
               }
             }}
           >
             <Form.Item
               label="Логин"
               name="username"
-              rules={[{ required: true, message: 'Введите логин' }]}
+              rules={[{ required: true, message: "Введите логин" }]}
             >
-              <Input autoFocus autoComplete="username" size="large" placeholder="Ваш логин" />
+              <Input
+                autoFocus
+                autoComplete="username"
+                size="large"
+                placeholder="Ваш логин"
+              />
             </Form.Item>
             <Form.Item
               label="Пароль"
               name="password"
-              rules={[{ required: true, message: 'Введите пароль' }]}
+              rules={[{ required: true, message: "Введите пароль" }]}
             >
               <Input.Password
                 autoComplete="current-password"
@@ -100,7 +115,13 @@ export function LoginPage() {
               />
             </Form.Item>
             {error && <div className="login__error">{error}</div>}
-            <Button type="primary" htmlType="submit" block size="large" loading={submitting || loading}>
+            <Button
+              type="primary"
+              htmlType="submit"
+              block
+              size="large"
+              loading={submitting || loading}
+            >
               Войти
             </Button>
           </Form>
@@ -108,5 +129,5 @@ export function LoginPage() {
         </div>
       </section>
     </div>
-  )
+  );
 }
