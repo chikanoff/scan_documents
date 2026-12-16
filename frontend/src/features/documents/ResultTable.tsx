@@ -99,15 +99,31 @@ function EditableCell({
   value,
   onChange,
   warn,
+  multiline,
 }: {
   value: unknown
   onChange: (value: string) => void
   warn?: boolean
+  multiline?: boolean
 }) {
+  const text = value == null ? '' : String(value)
+  if (multiline) {
+    return (
+      <Input.TextArea
+        className="result-name-input"
+        autoSize={{ minRows: 1, maxRows: 4 }}
+        value={text}
+        title={text}
+        status={warn ? 'error' : undefined}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    )
+  }
   return (
     <Input
       size="small"
-      value={value == null ? '' : String(value)}
+      value={text}
+      title={text}
       status={warn ? 'error' : undefined}
       onChange={(event) => onChange(event.target.value)}
       style={{ width: '100%', minWidth: 0 }}
@@ -243,27 +259,27 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
         return (
           <label key={key} className="result-field">
             <span className="result-field__label">{label}</span>
-            <Input
-              size="small"
-              status={fieldHint?.ok === false ? 'error' : undefined}
-              value={draft[key] == null ? '' : String(draft[key])}
-              onChange={(event) => setHeader(key, event.target.value)}
-            />
-            {fieldHint && (
-              <span
-                className="result-field__hint"
-                style={{
-                  color:
-                    fieldHint.ok === false
-                      ? 'var(--error)'
-                      : fieldHint.ok
-                        ? 'var(--success)'
-                        : 'var(--ink-muted)',
-                }}
-              >
-                {fieldHint.text}
-              </span>
-            )}
+            <span className="result-field__control">
+              <Input
+                size="small"
+                status={fieldHint?.ok === false ? 'error' : undefined}
+                value={draft[key] == null ? '' : String(draft[key])}
+                onChange={(event) => setHeader(key, event.target.value)}
+              />
+            </span>
+            <span
+              className="result-field__hint"
+              style={{
+                color:
+                  fieldHint?.ok === false
+                    ? 'var(--error)'
+                    : fieldHint?.ok
+                      ? 'var(--success)'
+                      : 'var(--ink-muted)',
+              }}
+            >
+              {fieldHint?.text ?? ''}
+            </span>
           </label>
         )
       })}
@@ -276,7 +292,7 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
         <Alert
           type="warning"
           showIcon
-          message="Возможные ошибки в шапке / итогах"
+          message="Итоги не сходятся"
           description={
             <ul style={{ margin: 0, paddingLeft: 18 }}>
               {issues.header.map((item) => (
@@ -290,8 +306,20 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
         <Alert
           type="error"
           showIcon
-          message={`Строк с возможными ошибками: ${issues.rows.length}`}
-          description="Ошибочные строки подсвечены в таблице. Наведите на иконку предупреждения — увидите причину."
+          message={`Строк, где расчёт не сходится: ${issues.rows.length}`}
+          description={
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {issues.rows
+                .flatMap((row) => row.messages)
+                .slice(0, 8)
+                .map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              {issues.rows.flatMap((row) => row.messages).length > 8 && (
+                <li>Остальные отмечены в таблице.</li>
+              )}
+            </ul>
+          }
         />
       ) : issues.header.length > 0 ? null : (
         <Typography.Text type="secondary">
@@ -437,6 +465,7 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
         {alerts}
         {headerBlock}
         <Table
+          className="result-items"
           size="small"
           pagination={items.length > 10 ? pagination : false}
           dataSource={items}
@@ -477,8 +506,10 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
             {
               title: 'Товар',
               dataIndex: 'name',
+              className: 'result-items__name',
               render: (value, record) => (
                 <EditableCell
+                  multiline
                   value={value}
                   warn={issueByIndex.has(record.__index)}
                   onChange={(next) => setRowField('items', record.__index, 'name', next)}
@@ -488,7 +519,7 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
             {
               title: 'Кол-во',
               dataIndex: 'quantity',
-              width: 90,
+              width: 72,
               render: (value, record) => (
                 <EditableCell
                   value={value}
@@ -500,7 +531,7 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
             {
               title: 'Ед.',
               dataIndex: 'unit',
-              width: 70,
+              width: 52,
               render: (value, record) => (
                 <EditableCell
                   value={value}
@@ -511,7 +542,7 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
             {
               title: 'Цена',
               dataIndex: 'unit_price',
-              width: 90,
+              width: 72,
               render: (value, record) => (
                 <EditableCell
                   value={value}
@@ -523,7 +554,7 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
             {
               title: 'Сумма',
               dataIndex: 'amount',
-              width: 90,
+              width: 80,
               render: (value, record) => (
                 <EditableCell
                   value={value}
@@ -535,7 +566,7 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
             {
               title: 'НДС за ед.',
               dataIndex: 'vat_per_unit',
-              width: 110,
+              width: 88,
               render: (value, record) => (
                 <EditableCell
                   value={value}
@@ -547,7 +578,7 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
             {
               title: 'НДС, %',
               dataIndex: 'vat_rate',
-              width: 80,
+              width: 64,
               render: (value, record) => (
                 <EditableCell
                   value={value}
