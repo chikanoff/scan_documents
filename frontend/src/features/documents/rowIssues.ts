@@ -44,17 +44,21 @@ function close(left: number, right: number, tolerance: number): boolean {
   return Math.abs(left - right) <= tolerance
 }
 
-function hint(stated: number | null, computed: number, tolerance: number, extra?: string): FieldHint {
-  const tail = extra ? `, ${extra}` : ''
+function direction(stated: number, computed: number, unit: string): string {
+  const gap = stated - computed
+  const size = formatNumber(Math.abs(gap))
+  return gap > 0 ? `в ведомости больше на ${size} ${unit}` : `в ведомости меньше на ${size} ${unit}`
+}
+
+function hint(stated: number | null, computed: number, tolerance: number, unit: string): FieldHint {
   if (stated == null) {
-    return { text: `по строкам ${formatNumber(computed)}${tail}`, ok: null }
+    return { text: `сумма строк ${formatNumber(computed)} ${unit}`, ok: null }
   }
   if (close(stated, computed, tolerance)) {
-    return { text: `по строкам ${formatNumber(computed)}${tail}`, ok: true }
+    return { text: `сумма строк ${formatNumber(computed)} ${unit}, сходится`, ok: true }
   }
-  const gap = stated - computed
   return {
-    text: `по строкам ${formatNumber(computed)}, расхождение ${formatNumber(gap)}${tail}`,
+    text: `сумма строк ${formatNumber(computed)} ${unit}, ${direction(stated, computed, unit)}`,
     ok: false,
   }
 }
@@ -79,22 +83,43 @@ export function weighingMath(data: Record<string, unknown> | null): WeighingMath
   const average = heads > 0 ? gain / heads : null
   const totalTol = 5
   const hints: Record<string, FieldHint> = {
-    total_heads: hint(num(data.total_heads), heads, 1.5),
-    total_weight_previous_kg: hint(num(data.total_weight_previous_kg), previous, totalTol),
-    total_weight_current_kg: hint(num(data.total_weight_current_kg), current, totalTol),
-    total_gain_kg: hint(num(data.total_gain_kg), gain, totalTol),
-    total_gain_reported: hint(num(data.total_gain_reported), gain, totalTol),
+    total_heads: hint(num(data.total_heads), heads, 1.5, 'гол.'),
+    total_weight_previous_kg: hint(num(data.total_weight_previous_kg), previous, totalTol, 'кг'),
+    total_weight_current_kg: hint(num(data.total_weight_current_kg), current, totalTol, 'кг'),
+    total_gain_kg: hint(num(data.total_gain_kg), gain, totalTol, 'кг'),
+    total_gain_reported: hint(num(data.total_gain_reported), gain, totalTol, 'кг'),
   }
-  if (!close(gain, massDelta, totalTol)) {
-    const gainHint = hints.total_gain_kg
-    gainHint.text += `, по итогам масс ${formatNumber(massDelta)}`
-    gainHint.ok = false
+  const statedPrev = num(data.total_weight_previous_kg)
+  const statedCurr = num(data.total_weight_current_kg)
+  const statedGain = num(data.total_gain_kg)
+  if (statedPrev != null && statedCurr != null && statedGain != null) {
+    const fromHeader = statedCurr - statedPrev
+    if (!close(statedGain, fromHeader, totalTol)) {
+      const gainHint = hints.total_gain_kg
+      gainHint.text += `. В шапке ${formatNumber(statedCurr)} − ${formatNumber(statedPrev)} = ${formatNumber(fromHeader)} кг`
+      gainHint.ok = false
+    }
   }
+  const statedHeads = num(data.total_heads)
   const statedAverage = num(data.average_gain_per_head)
-  if (average == null) {
+  const headerAverage =
+    statedHeads != null && statedHeads > 0 && statedGain != null ? statedGain / statedHeads : null
+  if (headerAverage != null) {
+    const formula = `${formatNumber(statedGain ?? 0)} ÷ ${formatNumber(statedHeads ?? 0)} = ${formatNumber(headerAverage)} кг`
+    if (statedAverage == null) {
+      hints.average_gain_per_head = { text: formula, ok: null }
+    } else if (close(statedAverage, headerAverage, 0.05)) {
+      hints.average_gain_per_head = { text: formula, ok: true }
+    } else {
+      hints.average_gain_per_head = {
+        text: `${formula}, в ведомости ${formatNumber(statedAverage)} кг`,
+        ok: false,
+      }
+    }
+  } else if (average == null) {
     hints.average_gain_per_head = { text: 'нет голов для среднего', ok: null }
   } else {
-    hints.average_gain_per_head = hint(statedAverage, average, 0.05)
+    hints.average_gain_per_head = hint(statedAverage, average, 0.05, 'кг')
   }
   return { heads, previous, current, gain, massDelta, average, hints }
 }
@@ -137,19 +162,22 @@ function weighingIssues(data: Record<string, unknown>): DataIssues {
     if (curr != null) sumCurr += curr
     if (gain != null) sumGain += gain
 
+    const who = inv || `строка ${index + 1}`
     if (prev != null && curr != null && gain != null) {
       const expected = curr - prev
       if (Math.abs(expected - gain) > tol) {
-        messages.push(`Прирост ${gain}, а масса сейчас − ранее = ${expected}`)
+        const gap = gain - expected
+        messages.push(
+          `${who}: прирост ${formatNumber(gain)} кг, а ${formatNumber(curr)} − ${formatNumber(prev)} = ${formatNumber(expected)} кг. Расхождение ${formatNumber(gap)} кг.`,
+        )
       }
-    } else if (prev != null && curr != null && gain == null) {
-      messages.push('Нет прироста')
-    }
-    if (prev != null && curr != null && curr < prev) {
-      messages.push('Текущая масса меньше предыдущей')
+    } else if (prev != null && curr != null && gain == null && Math.abs(curr - prev) > tol) {
+      messages.push(
+        `${who}: прирост на бланке пустой, а ${formatNumber(curr)} − ${formatNumber(prev)} = ${formatNumber(curr - prev)} кг.`,
+      )
     }
     if (prev == null || curr == null) {
-      messages.push('Не заполнена масса')
+      messages.push(`${who}: не заполнена масса.`)
     }
 
     if (messages.length) {
@@ -163,17 +191,44 @@ function weighingIssues(data: Record<string, unknown>): DataIssues {
   const totalCurr = num(data.total_weight_current_kg)
   const totalGain = num(data.total_gain_kg)
 
+  const totalTol = Math.max(tol, 5)
   if (totalHeads != null && Math.abs(totalHeads - sumHeads) > tol) {
-    header.push(`Итого голов ${totalHeads} ≠ сумма строк ${sumHeads}`)
+    header.push(
+      `Головы: в итоге ${formatNumber(totalHeads)}, сумма строк ${formatNumber(sumHeads)}, ${direction(totalHeads, sumHeads, 'гол.')}.`,
+    )
   }
-  if (totalPrev != null && Math.abs(totalPrev - sumPrev) > Math.max(tol, 5)) {
-    header.push(`Итого масса ранее не сходится`)
+  if (totalPrev != null && Math.abs(totalPrev - sumPrev) > totalTol) {
+    header.push(
+      `Масса ранее: в итоге ${formatNumber(totalPrev)} кг, сумма строк ${formatNumber(sumPrev)} кг, ${direction(totalPrev, sumPrev, 'кг')}.`,
+    )
   }
-  if (totalCurr != null && Math.abs(totalCurr - sumCurr) > Math.max(tol, 5)) {
-    header.push(`Итого масса сейчас не сходится`)
+  if (totalCurr != null && Math.abs(totalCurr - sumCurr) > totalTol) {
+    header.push(
+      `Масса сейчас: в итоге ${formatNumber(totalCurr)} кг, сумма строк ${formatNumber(sumCurr)} кг, ${direction(totalCurr, sumCurr, 'кг')}.`,
+    )
   }
-  if (totalGain != null && Math.abs(totalGain - sumGain) > Math.max(tol, 5)) {
-    header.push(`Итого прирост ${totalGain} ≠ сумма строк ${sumGain}`)
+  if (totalGain != null && Math.abs(totalGain - sumGain) > totalTol) {
+    header.push(
+      `Прирост: в итоге ${formatNumber(totalGain)} кг, сумма строк ${formatNumber(sumGain)} кг, ${direction(totalGain, sumGain, 'кг')}.`,
+    )
+  }
+  if (totalPrev != null && totalCurr != null && totalGain != null) {
+    const fromHeader = totalCurr - totalPrev
+    if (Math.abs(totalGain - fromHeader) > totalTol) {
+      header.push(
+        `В шапке прирост не равен разнице итогов: ${formatNumber(totalCurr)} − ${formatNumber(totalPrev)} = ${formatNumber(fromHeader)} кг, указано ${formatNumber(totalGain)} кг.`,
+      )
+    }
+  }
+  const fromRows = sumCurr - sumPrev
+  if (Math.abs(sumGain - fromRows) > totalTol) {
+    header.push(
+      `По строкам прирост не равен разнице масс: ${formatNumber(sumCurr)} − ${formatNumber(sumPrev)} = ${formatNumber(fromRows)} кг, сумма приростов ${formatNumber(sumGain)} кг.`,
+    )
+  } else if (header.length > 0 && sumPrev > 0 && sumCurr > 0) {
+    header.push(
+      `По строкам прирост сходится: ${formatNumber(sumCurr)} − ${formatNumber(sumPrev)} = ${formatNumber(fromRows)} кг.`,
+    )
   }
 
   return { rows: rowIssues, header }
@@ -305,8 +360,8 @@ export function receiptMath(data: Record<string, unknown> | null): ReceiptMath |
   const uid = String(data.uid ?? '').trim()
   if (uid) {
     hints.uid = /^[0-9A-Fa-f]{24}$/.test(uid)
-      ? { text: '24 hex', ok: true }
-      : { text: 'нужно 24 hex-символа', ok: false }
+      ? { text: '24 знака', ok: true }
+      : { text: 'нужно 24 знака: цифры и латинские буквы', ok: false }
   }
   const unp = String(data.unp ?? '').trim()
   if (unp) {
@@ -360,7 +415,9 @@ function receiptIssues(data: Record<string, unknown>): DataIssues {
   if (vatHint?.ok === false) header.push(`Итого НДС не сходится: ${vatHint.text}`)
   const payHint = math?.hints.cash_tendered
   if (payHint?.ok === false) header.push(`Оплата не сходится: ${payHint.text}`)
-  if (math?.hints.uid?.ok === false) header.push('УИ должен быть 24 hex-символа')
+  if (math?.hints.uid?.ok === false) {
+    header.push('УИ должен состоять из 24 знаков: цифры и латинские буквы')
+  }
   if (math?.hints.unp?.ok === false) header.push('УНП должен быть 9 цифр')
 
   return { rows: rowIssues, header }

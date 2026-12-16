@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
@@ -17,10 +18,12 @@ from app.ocr.openrouter import OpenRouterClient
 from app.ocr.progress import ProgressReporter
 from app.ocr.render import render_document_pages
 from app.ocr.slots import ChandraSlot
+from app.ocr.user_text import explain_failure, type_name
 from app.templates.detect import detect_document_type
 from app.templates.registry import get_template
 
 _T = TypeVar("_T")
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -79,22 +82,20 @@ def process_document(
     openrouter = OpenRouterClient()
 
     report("Начало обработки файла", progress=2, step="start")
-    report(f"Рендер страниц: {source_path.name}", progress=5, step="render")
+    report(f"Подготовка страниц: {source_path.name}", progress=5, step="render")
     rendered = render_document_pages(document_id, source_path)
     page_count = len(rendered)
     page_workers = max(1, get_settings().chandra_parallel)
-    report(
-        f"Страниц к обработке: {page_count}, одновременно до {page_workers}",
-        progress=8,
-        step="render",
-    )
+    report(f"В файле страниц: {page_count}", progress=8, step="render")
 
     pages: list[PageResult] = []
-    chandra_ok = chandra.health().startswith("ok")
+    chandra_status = chandra.health()
+    chandra_ok = chandra_status.startswith("ok")
     report(
-        f"Chandra: {'доступна' if chandra_ok else chandra.health()}",
+        "Сервис распознавания доступен" if chandra_ok else "Сервис распознавания не отвечает",
         progress=10,
         step="chandra_health",
+        level="info" if chandra_ok else "warning",
     )
 
     if chandra_ok:
@@ -109,13 +110,14 @@ def process_document(
             try:
                 with ChandraSlot(page_workers):
                     report(
-                        f"Chandra OCR: страница {page_number}/{page_count}",
+                        f"Читаем страницу {page_number} из {page_count}",
                         step="ocr",
                         ocr_engine=OcrEngine.chandra,
                     )
                     html = chandra.ocr_image_to_html(ocr_path)
             except Exception as exc:  # noqa: BLE001
-                error = f"Chandra OCR failed on page {page_number}: {exc}"
+                logger.warning("Не удалось прочитать страницу %s", page_number, exc_info=exc)
+                error = f"Страница {page_number}: не удалось прочитать текст"
             with ocr_lock:
                 ocr_done += 1
                 pct = 10 + int((ocr_done / max(page_count, 1)) * 45)
@@ -123,7 +125,7 @@ def process_document(
                 report(error, progress=pct, step="ocr", level="error")
             else:
                 report(
-                    f"Страница {page_number}: HTML получен ({len(html or '')} символов)",
+                    f"Страница {page_number} прочитана",
                     progress=pct,
                     step="ocr",
                     ocr_engine=OcrEngine.chandra,
@@ -137,7 +139,7 @@ def process_document(
 
         if not any(page.html for page in pages):
             report(
-                "Chandra не дала HTML — запасной путь: OpenRouter по картинкам",
+                "Текст со страниц не прочитался. Пробуем запасной способ.",
                 progress=60,
                 step="fallback",
                 level="warning",
@@ -145,7 +147,7 @@ def process_document(
             return _fallback_openrouter_images(
                 pages=pages,
                 openrouter=openrouter,
-                reason=ocr_error or "Chandra вернула пустой HTML",
+                reason=ocr_error or "Не удалось прочитать текст со страниц.",
                 progress=progress,
                 ocr_engine=OcrEngine.chandra,
             )
@@ -153,7 +155,7 @@ def process_document(
         for page_number, preview, ocr_path in rendered:
             pages.append(PageResult(page_number, preview, ocr_path, None))
         report(
-            "Chandra недоступна — запасной путь: OpenRouter по картинкам",
+            "Сервис распознавания не отвечает. Пробуем запасной способ.",
             progress=60,
             step="fallback",
             level="warning",
@@ -161,7 +163,7 @@ def process_document(
         return _fallback_openrouter_images(
             pages=pages,
             openrouter=openrouter,
-            reason=f"Chandra unavailable: {chandra.health()}",
+            reason="Сервис распознавания не отвечает.",
             progress=progress,
             ocr_engine=None,
         )
@@ -169,7 +171,7 @@ def process_document(
     first_html = next((p.html for p in pages if p.html), "") or ""
     doc_type = detect_document_type(first_html)
     report(
-        f"Автодетект типа: {doc_type.value}",
+        f"Тип документа: {type_name(doc_type)}",
         progress=58,
         step="detect",
         ocr_engine=OcrEngine.chandra,
@@ -192,28 +194,30 @@ def process_document(
             ocr_engine=OcrEngine.chandra,
             json_engine=None,
             result_json=None,
-            validation_errors=["Нет шаблона для типа"],
+            validation_errors=["Для этого документа нет правил разбора."],
             pages=pages,
         )
 
     if not openrouter.enabled:
         report(
-            "OPENROUTER_API_KEY не задан — HTML→JSON невозможен",
+            "Запасной сервис не настроен, таблицу собрать нельзя.",
             progress=60,
             step="json",
             level="error",
             ocr_engine=OcrEngine.chandra,
+        )
+        message = (
+            "Текст страниц прочитан, но собрать таблицу нельзя: "
+            "запасной сервис не настроен. Обратитесь к администратору."
         )
         return PipelineResult(
             document_type=doc_type,
             ocr_engine=OcrEngine.chandra,
             json_engine=None,
             result_json=None,
-            validation_errors=[
-                "HTML получен через Chandra, но OPENROUTER_API_KEY не задан — JSON собрать нельзя"
-            ],
+            validation_errors=[message],
             pages=pages,
-            error_message="Нет OpenRouter для HTML→JSON",
+            error_message=message,
         )
 
     html_pages = [p for p in pages if p.html]
@@ -223,7 +227,7 @@ def process_document(
     def page_to_json(page: PageResult) -> tuple[dict[str, Any] | None, str | None]:
         nonlocal json_done
         report(
-            f"OpenRouter HTML→JSON: страница {page.page_number}",
+            f"Собираем таблицу со страницы {page.page_number}",
             step="html_to_json",
             ocr_engine=OcrEngine.chandra,
             json_engine=OcrEngine.openrouter,
@@ -238,20 +242,20 @@ def process_document(
             )
             payload = _parse_page_json(raw, template)
         except Exception as exc:  # noqa: BLE001
-            error = f"Страница {page.page_number}: {exc}"
+            logger.warning(
+                "Не удалось собрать таблицу со страницы %s",
+                page.page_number,
+                exc_info=exc,
+            )
+            error = f"Страница {page.page_number}: {explain_failure(exc)}"
         with json_lock:
             json_done += 1
             pct = 60 + int((json_done / max(len(html_pages), 1)) * 25)
         if error:
-            report(
-                f"Страница {page.page_number}: ошибка HTML→JSON — {error.split(': ', 1)[-1]}",
-                progress=pct,
-                step="html_to_json",
-                level="warning",
-            )
+            report(error, progress=pct, step="html_to_json", level="warning")
         else:
             report(
-                f"Страница {page.page_number}: JSON из HTML готов",
+                f"Страница {page.page_number}: таблица собрана",
                 progress=pct,
                 step="html_to_json",
                 json_engine=OcrEngine.openrouter,
@@ -264,7 +268,7 @@ def process_document(
 
     if not page_payloads:
         report(
-            "HTML→JSON не удался — запасной путь: OpenRouter по картинкам",
+            "Собрать таблицу из текста не удалось. Пробуем запасной способ.",
             progress=88,
             step="fallback",
             level="warning",
@@ -273,7 +277,7 @@ def process_document(
             pages=pages,
             openrouter=openrouter,
             preferred_type=doc_type,
-            reason="; ".join(parse_errors) or "Не удалось собрать JSON из HTML",
+            reason="Не удалось собрать таблицу из текста страниц.",
             progress=progress,
             ocr_engine=OcrEngine.chandra,
         )
@@ -282,13 +286,18 @@ def process_document(
     merged = template.merge_pages(page_payloads)
     try:
         merged = template.schema_model().model_validate(merged).model_dump(mode="json")
-    except ValidationError as exc:
-        report(f"Схема после склейки не прошла: {exc}", step="merge", level="warning")
+    except ValidationError:
+        logger.warning("Собранная таблица не прошла проверку схемы", exc_info=True)
+        report(
+            "Собранная таблица получилась неполной. Пробуем прочитать документ ещё раз.",
+            step="merge",
+            level="warning",
+        )
         return _fallback_openrouter_images(
             pages=pages,
             openrouter=openrouter,
             preferred_type=doc_type,
-            reason=f"Схема после склейки: {exc}",
+            reason="Собранная таблица получилась неполной.",
             progress=progress,
             ocr_engine=OcrEngine.chandra,
         )
@@ -296,22 +305,11 @@ def process_document(
     validation_errors = template.validate(merged)
     if validation_errors:
         report(
-            f"Проверки не прошли ({len(validation_errors)}): пробуем OpenRouter по картинкам",
-            progress=90,
+            f"В таблице есть несостыковки ({len(validation_errors)}). Оставляем её для сверки с бланком.",
+            progress=98,
             step="validate",
             level="warning",
         )
-        fallback = _fallback_openrouter_images(
-            pages=pages,
-            openrouter=openrouter,
-            preferred_type=doc_type,
-            reason="Проверки HTML→JSON не прошли",
-            progress=progress,
-            ocr_engine=OcrEngine.chandra,
-        )
-        if fallback.result_json is not None:
-            return fallback
-        report("Оставляем JSON из HTML с пометкой «нужна проверка»", progress=98, step="done")
         return PipelineResult(
             document_type=doc_type,
             ocr_engine=OcrEngine.chandra,
@@ -319,10 +317,10 @@ def process_document(
             result_json=merged,
             validation_errors=validation_errors,
             pages=pages,
-            error_message="; ".join(parse_errors) if parse_errors else None,
+            error_message=None,
         )
 
-    report("Готово: Chandra OCR + OpenRouter JSON", progress=100, step="done")
+    report("Документ распознан", progress=100, step="done")
     return PipelineResult(
         document_type=doc_type,
         ocr_engine=OcrEngine.chandra,
@@ -345,15 +343,18 @@ def _fallback_openrouter_images(
     report = progress.emit if progress else (lambda *a, **k: None)
 
     if not openrouter.enabled:
-        report(reason, step="fallback", level="error")
+        message = (
+            f"{reason.rstrip()} Запасной сервис не настроен, обратитесь к администратору."
+        )
+        report(message, step="fallback", level="error")
         return PipelineResult(
             document_type=preferred_type or DocumentType.unknown,
             ocr_engine=ocr_engine,
             json_engine=None,
             result_json=None,
-            validation_errors=[reason, "OpenRouter недоступен: нет OPENROUTER_API_KEY"],
+            validation_errors=[message],
             pages=pages,
-            error_message=reason,
+            error_message=message,
         )
 
     candidates: list[DocumentType] = []
@@ -369,7 +370,7 @@ def _fallback_openrouter_images(
         if template is None:
             continue
         report(
-            f"OpenRouter: картинки → JSON как {doc_type.value}",
+            f"Запасной способ: читаем документ как {type_name(doc_type)}",
             progress=92,
             step="images_to_json",
             json_engine=OcrEngine.openrouter,
@@ -386,7 +387,9 @@ def _fallback_openrouter_images(
             merged = template.schema_model().model_validate(merged).model_dump(mode="json")
             errors = template.validate(merged)
             report(
-                f"OpenRouter по картинкам: готово ({'с замечаниями' if errors else 'ок'})",
+                "Документ распознан, числа лучше сверить с бланком."
+                if errors
+                else "Документ распознан",
                 progress=100,
                 step="done",
                 json_engine=OcrEngine.openrouter,
@@ -398,10 +401,13 @@ def _fallback_openrouter_images(
                 result_json=merged,
                 validation_errors=errors,
                 pages=pages,
-                error_message=reason if errors else None,
+                error_message=None,
             )
         except Exception as exc:  # noqa: BLE001
-            last_error = f"{reason}; OpenRouter {doc_type.value}: {exc}"
+            logger.warning("Запасной способ не прочитал документ как %s", doc_type.value, exc_info=exc)
+            last_error = (
+                f"{reason.rstrip()} Запасной способ тоже не смог прочитать документ."
+            )
             report(last_error, step="images_to_json", level="error")
 
     return PipelineResult(
