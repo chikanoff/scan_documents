@@ -30,7 +30,7 @@ class OpenRouterClient:
 
     def _complete(self, *, content: list[dict[str, Any]] | str) -> str:
         if not self.enabled:
-            raise RuntimeError("OPENROUTER_API_KEY не задан")
+            raise RuntimeError("Запасной сервис распознавания не настроен.")
 
         payload = {
             "model": self.settings.openrouter_model,

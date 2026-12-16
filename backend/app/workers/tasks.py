@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID
@@ -8,7 +9,10 @@ from app.core.db import SessionLocal
 from app.models.document import Document, DocumentPage, DocumentStatus
 from app.ocr.pipeline import process_document
 from app.ocr.progress import ProgressReporter
+from app.ocr.user_text import explain_failure
 from app.workers.celery_app import celery_app
+
+logger = logging.getLogger(__name__)
 
 
 def _utcnow() -> datetime:
@@ -50,10 +54,12 @@ def process_document_task(document_id: str) -> dict:
         try:
             result = process_document(doc_uuid, Path(doc.storage_path), progress=reporter)
         except Exception as exc:  # noqa: BLE001
+            logger.exception("Не удалось обработать документ %s", document_id)
+            message = explain_failure(exc)
             doc = db.get(Document, doc_uuid)
             if doc is not None:
                 doc.status = DocumentStatus.error
-                doc.error_message = str(exc)
+                doc.error_message = message
                 doc.progress = doc.progress or 0
                 doc.processing_finished_at = _utcnow()
                 log = list(doc.processing_log or [])
@@ -62,14 +68,14 @@ def process_document_task(document_id: str) -> dict:
                         "ts": _utcnow().isoformat(),
                         "level": "error",
                         "step": "crash",
-                        "message": str(exc),
+                        "message": message,
                         "progress": doc.progress,
                     }
                 )
                 doc.processing_log = log
                 db.add(doc)
                 db.commit()
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": message}
 
         doc = db.get(Document, doc_uuid)
         if doc is None:

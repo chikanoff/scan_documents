@@ -14,6 +14,7 @@ import {
 import gsap from 'gsap'
 import { api } from '../../shared/api/client'
 import type { DocumentDetail, DocumentStatus } from '../../shared/api/types'
+import { friendlyError } from '../../shared/friendlyError'
 import { formatDuration, pipelineLabel, statusLabel, typeLabel } from './labels'
 import { ProcessingLogDrawer } from './ProcessingLogDrawer'
 import { ResultTable } from './ResultTable'
@@ -110,7 +111,7 @@ export function DocumentCard({ documentId }: Props) {
       await saveData(parsed, 'JSON')
     } catch (error) {
       if (error instanceof SyntaxError) {
-        message.error('Некорректный JSON')
+        message.error('В тексте JSON ошибка, сохранить не удалось. Проверьте запятые и скобки.')
       }
     }
   }
@@ -226,7 +227,10 @@ export function DocumentCard({ documentId }: Props) {
         </div>
       </div>
 
-      {doc.validation_errors && doc.validation_errors.length > 0 && (
+      {doc.validation_errors &&
+        doc.validation_errors.length > 0 &&
+        doc.document_type !== 'weighing_sheet_306' &&
+        doc.document_type !== 'cash_receipt' && (
         <Alert
           type="warning"
           showIcon
@@ -234,21 +238,22 @@ export function DocumentCard({ documentId }: Props) {
           message="Нужна проверка"
           description={
             <ul style={{ margin: 0, paddingLeft: 18 }}>
-              {doc.validation_errors.map((item) => (
-                <li key={item}>{item}</li>
+              {doc.validation_errors.map((item, index) => (
+                <li key={`${index}-${item}`}>{friendlyError(item)}</li>
               ))}
             </ul>
           }
         />
       )}
 
-      {doc.error_message && (
+      {doc.error_message &&
+        !(doc.result_json && /html|несостыковк/i.test(doc.error_message)) && (
         <Alert
-          type="error"
+          type={doc.status === 'error' ? 'error' : 'warning'}
           showIcon
           style={{ marginBottom: 20 }}
-          message="Сообщение обработки"
-          description={doc.error_message}
+          message={doc.status === 'error' ? 'Не удалось обработать' : 'Обратите внимание'}
+          description={friendlyError(doc.error_message)}
         />
       )}
 

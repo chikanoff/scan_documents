@@ -114,7 +114,7 @@ def validate_receipt(data: dict[str, Any], *, tol: float = 0.02) -> list[str]:
 
     uid = str(data.get("uid") or "").strip()
     if uid and not re.fullmatch(r"[0-9A-Fa-f]{24}", uid):
-        errors.append(f"УИ должен быть 24 hex-символа, получено: {uid}")
+        errors.append(f"УИ должен состоять из 24 знаков: цифры и латинские буквы. Сейчас: {uid}")
 
     unp = str(data.get("unp") or "").strip()
     if unp and not re.fullmatch(r"\d{9}", unp):
