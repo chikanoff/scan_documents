@@ -50,6 +50,17 @@ class DocumentListItem(BaseModel):
         return max(0.0, (end - self.processing_started_at).total_seconds())
 
 
+class DocumentProgress(BaseModel):
+    id: UUID
+    status: DocumentStatus
+    progress: int
+    duration_seconds: float | None = None
+    document_type: DocumentType | None = None
+    engine: OcrEngine | None = None
+    ocr_engine: OcrEngine | None = None
+    json_engine: OcrEngine | None = None
+
+
 class DocumentDetail(DocumentListItem):
     content_type: str
     result_json: dict[str, Any] | None

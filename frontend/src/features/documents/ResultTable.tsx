@@ -1,23 +1,41 @@
-import { useEffect, useMemo, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { Button, Empty, Input, Space, Table, Tooltip, Typography } from 'antd'
+import type { TableRef } from 'antd'
 import {
-  Alert,
-  Button,
-  Empty,
-  Input,
-  Space,
-  Table,
-  Tooltip,
-  Typography,
-} from 'antd'
-import { SaveOutlined, WarningOutlined } from '@ant-design/icons'
+  DownOutlined,
+  InfoCircleOutlined,
+  RightOutlined,
+  SaveOutlined,
+  UndoOutlined,
+  WarningOutlined,
+} from '@ant-design/icons'
 import type { DocumentType } from '../../shared/api/types'
-import { findDataIssues, formatMoney, formatNumber, receiptMath, weighingMath, type FieldHint } from './rowIssues'
+import {
+  findDataIssues,
+  formatMoney,
+  formatNumber,
+  receiptMath,
+  weighingMath,
+  type DataIssues,
+  type FieldHint,
+} from './rowIssues'
+
+export interface ResultTableHandle {
+  save: () => Promise<void>
+  saveAndNext: () => Promise<void>
+  revert: () => void
+  scrollToRow: (index: number) => void
+}
 
 interface Props {
   documentType: DocumentType
   data: Record<string, unknown> | null
   saving?: boolean
+  showSaveBar?: boolean
+  onDirtyChange?: (dirty: boolean) => void
+  onIssuesChange?: (issues: DataIssues) => void
   onSave?: (data: Record<string, unknown>) => Promise<void> | void
+  onSaveAndNext?: (data: Record<string, unknown>) => Promise<void> | void
 }
 
 type RowRecord = Record<string, unknown> & { key: string }
@@ -131,11 +149,62 @@ function EditableCell({
   )
 }
 
-export function ResultTable({ documentType, data, saving, onSave }: Props) {
+function IssuePanel({
+  tone,
+  title,
+  items,
+}: {
+  tone: 'warning' | 'error'
+  title: string
+  items: string[]
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className={`issue-panel issue-panel--${tone}`}>
+      <button
+        type="button"
+        className="issue-panel__head"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+      >
+        <span className="issue-panel__icon">
+          {tone === 'error' ? <WarningOutlined /> : <InfoCircleOutlined />}
+        </span>
+        <span className="issue-panel__title">{title}</span>
+        <span className="issue-panel__chevron">
+          {open ? <DownOutlined /> : <RightOutlined />}
+        </span>
+      </button>
+      {open && (
+        <ul className="issue-panel__list">
+          {items.map((item, index) => (
+            <li key={`${index}-${item}`}>{item}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+export const ResultTable = forwardRef<ResultTableHandle, Props>(function ResultTable(
+  {
+    documentType,
+    data,
+    saving,
+    showSaveBar = true,
+    onDirtyChange,
+    onIssuesChange,
+    onSave,
+    onSaveAndNext,
+  },
+  ref,
+) {
   const [draft, setDraft] = useState<Record<string, unknown> | null>(null)
   const [dirty, setDirty] = useState(false)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
+  const [pendingScroll, setPendingScroll] = useState<number | null>(null)
+  const tableRef = useRef<TableRef>(null)
 
   useEffect(() => {
     setDraft(data ? cloneData(data) : null)
@@ -160,10 +229,6 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
     }
     return map
   }, [issues.rows])
-
-  if (!draft) {
-    return <Empty description="Структурированных данных пока нет" />
-  }
 
   const setHeader = (key: string, value: string) => {
     setDraft((prev) => {
@@ -190,6 +255,51 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
     if (!draft || !onSave) return
     await onSave(finalizeDraft(draft))
     setDirty(false)
+  }
+
+  const saveAndNext = async () => {
+    if (!draft || !onSaveAndNext) return
+    try {
+      await onSaveAndNext(finalizeDraft(draft))
+      setDirty(false)
+    } catch {
+      /* ошибка уже показана */
+    }
+  }
+
+  const revert = () => {
+    setDraft(data ? cloneData(data) : null)
+    setDirty(false)
+  }
+
+  const scrollToRow = (index: number) => {
+    setPage(Math.floor(index / pageSize) + 1)
+    setPendingScroll(index)
+  }
+
+  useImperativeHandle(ref, () => ({ save, saveAndNext, revert, scrollToRow }))
+
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
+
+  useEffect(() => {
+    onIssuesChange?.(issues)
+  }, [issues, onIssuesChange])
+
+  useEffect(() => {
+    if (pendingScroll == null) return
+    const el = tableRef.current?.nativeElement?.querySelector(
+      `[data-row-key="${pendingScroll}"]`,
+    )
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      setPendingScroll(null)
+    }
+  }, [pendingScroll, page])
+
+  if (!draft) {
+    return <Empty description="Структурированных данных пока нет" />
   }
 
   const pagination = {
@@ -286,40 +396,22 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
     </div>
   )
 
+  const rowMessages = issues.rows.flatMap((row) => row.messages)
   const alerts = (
     <>
       {issues.header.length > 0 && (
-        <Alert
-          type="warning"
-          showIcon
-          message="Итоги не сходятся"
-          description={
-            <ul style={{ margin: 0, paddingLeft: 18 }}>
-              {issues.header.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          }
-        />
+        <IssuePanel tone="warning" title="Итоги не сходятся" items={issues.header} />
       )}
       {issues.rows.length > 0 ? (
-        <Alert
-          type="error"
-          showIcon
-          message={`Строк, где расчёт не сходится: ${issues.rows.length}`}
-          description={
-            <ul style={{ margin: 0, paddingLeft: 18 }}>
-              {issues.rows
-                .flatMap((row) => row.messages)
-                .slice(0, 8)
-                .map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              {issues.rows.flatMap((row) => row.messages).length > 8 && (
-                <li>Остальные отмечены в таблице.</li>
-              )}
-            </ul>
-          }
+        <IssuePanel
+          tone="error"
+          title={`Строк, где расчёт не сходится: ${issues.rows.length}`}
+          items={[
+            ...rowMessages.slice(0, 50),
+            ...(rowMessages.length > 50
+              ? [`…и ещё ${rowMessages.length - 50}`]
+              : []),
+          ]}
         />
       ) : issues.header.length > 0 ? null : (
         <Typography.Text type="secondary">
@@ -331,14 +423,17 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
     </>
   )
 
-  const saveBar = (
-    <Space>
+  const saveBar = showSaveBar ? (
+    <Space wrap>
       <Button type="primary" icon={<SaveOutlined />} disabled={!dirty} loading={saving} onClick={save}>
         Сохранить таблицу
       </Button>
+      <Button icon={<UndoOutlined />} disabled={!dirty} onClick={revert}>
+        Отменить правки
+      </Button>
       {dirty && <Typography.Text type="secondary">Есть несохранённые правки</Typography.Text>}
     </Space>
-  )
+  ) : null
 
   if (documentType === 'weighing_sheet_306') {
     const rows = ((draft.rows as Array<Record<string, unknown>>) || []).map((row, index) => ({
@@ -352,6 +447,7 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
         {alerts}
         {headerBlock}
         <Table
+          ref={tableRef}
           size="small"
           pagination={pagination}
           dataSource={rows}
@@ -465,6 +561,7 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
         {alerts}
         {headerBlock}
         <Table
+          ref={tableRef}
           className="result-items"
           size="small"
           pagination={items.length > 10 ? pagination : false}
@@ -599,4 +696,4 @@ export function ResultTable({ documentType, data, saving, onSave }: Props) {
       Неизвестный тип документа. Откройте вкладку JSON.
     </Typography.Paragraph>
   )
-}
+})

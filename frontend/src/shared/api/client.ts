@@ -1,5 +1,12 @@
 import { friendlyError } from '../friendlyError'
-import type { AuthUser, DocumentDetail, DocumentListItem, HealthOut, UserRole } from './types'
+import type {
+  AuthUser,
+  DocumentDetail,
+  DocumentListItem,
+  DocumentProgress,
+  HealthOut,
+  UserRole,
+} from './types'
 
 async function fail(response: Response): Promise<never> {
   let detail: string | null = null
@@ -65,6 +72,7 @@ export const api = {
       body: JSON.stringify(body),
     }),
   listDocuments: () => request<DocumentListItem[]>('/api/documents'),
+  listProgress: () => request<DocumentProgress[]>('/api/documents/progress'),
   getDocument: (id: string) => request<DocumentDetail>(`/api/documents/${id}`),
   uploadDocuments: async (files: File[]) => {
     const form = new FormData()

@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Button, Drawer, Switch, Tooltip } from "antd";
 import {
+  CheckCircleOutlined,
   FileTextOutlined,
   FolderOpenOutlined,
   LogoutOutlined,
@@ -10,8 +11,39 @@ import {
 } from "@ant-design/icons";
 import { useThemeMode } from "./theme";
 import { useAuth } from "../shared/auth";
+import { api } from "../shared/api/client";
 
-function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
+function useReviewCount() {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const load = () => {
+      api
+        .listDocuments()
+        .then((docs) => {
+          if (alive) {
+            setCount(docs.filter((doc) => doc.status === "needs_review").length);
+          }
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const timer = window.setInterval(load, 10000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+  return count;
+}
+
+function SidebarBody({
+  onNavigate,
+  reviewCount,
+}: {
+  onNavigate?: () => void;
+  reviewCount: number;
+}) {
   const { mode, toggle } = useThemeMode();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -42,6 +74,11 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
         <NavLink to="/" end className={navClass} onClick={onNavigate}>
           <FolderOpenOutlined />
           <span>Документы</span>
+        </NavLink>
+        <NavLink to="/review" className={navClass} onClick={onNavigate}>
+          <CheckCircleOutlined />
+          <span>Проверка</span>
+          {reviewCount > 0 && <span className="nav__badge">{reviewCount}</span>}
         </NavLink>
         {user?.role === "admin" && (
           <NavLink to="/users" className={navClass} onClick={onNavigate}>
@@ -90,11 +127,12 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
 
 export function AppLayout() {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const reviewCount = useReviewCount();
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <SidebarBody />
+        <SidebarBody reviewCount={reviewCount} />
       </aside>
 
       <div className="app-main">
@@ -127,7 +165,10 @@ export function AppLayout() {
         styles={{ body: { padding: 16 } }}
       >
         <div className="drawer-nav">
-          <SidebarBody onNavigate={() => setDrawerOpen(false)} />
+          <SidebarBody
+            reviewCount={reviewCount}
+            onNavigate={() => setDrawerOpen(false)}
+          />
         </div>
       </Drawer>
     </div>

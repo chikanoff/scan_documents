@@ -23,10 +23,12 @@ interface Props {
   items: DocumentListItem[]
   loading?: boolean
   deletingId?: string | null
+  bulkDeleting?: boolean
   exporting?: boolean
   showOwner?: boolean
   status: StatusFilter
   onDelete?: (id: string) => void
+  onBulkDelete?: (ids: string[]) => Promise<void>
   onDownloadJson?: (ids: string[]) => Promise<void>
 }
 
@@ -69,10 +71,12 @@ export function DocumentsList({
   items,
   loading,
   deletingId,
+  bulkDeleting,
   exporting,
   showOwner,
   status,
   onDelete,
+  onBulkDelete,
   onDownloadJson,
 }: Props) {
   const [query, setQuery] = useState('')
@@ -113,17 +117,18 @@ export function DocumentsList({
     setPage(1)
   }, [query, status, typeFilter, pageSize])
 
-  useEffect(() => {
-    const ready = new Set(items.filter(canExport).map((item) => item.id))
-    setSelected((prev) => prev.filter((id) => ready.has(id)))
-  }, [items])
+  const readyIds = useMemo(
+    () => new Set(items.filter(canExport).map((item) => item.id)),
+    [items],
+  )
+  const readySelected = selected.filter((id) => readyIds.has(id))
 
   const download = async () => {
-    if (!onDownloadJson || selected.length === 0) return
+    if (!onDownloadJson || readySelected.length === 0) return
     try {
-      await onDownloadJson(selected)
-      const count = selected.length
-      setSelected([])
+      await onDownloadJson(readySelected)
+      const count = readySelected.length
+      setSelected((prev) => prev.filter((id) => !readyIds.has(id)))
       message.success(count === 1 ? 'JSON скачан' : `Скачан архив: ${count} документов`)
     } catch (error) {
       message.error(error instanceof Error ? error.message : 'Не удалось скачать JSON')
@@ -250,13 +255,33 @@ export function DocumentsList({
         />
         <Button
           icon={<DownloadOutlined />}
-          disabled={selected.length === 0}
+          disabled={readySelected.length === 0}
           loading={exporting}
           onClick={() => void download()}
         >
-          Скачать JSON{selected.length > 0 ? ` (${selected.length})` : ''}
+          Скачать JSON{readySelected.length > 0 ? ` (${readySelected.length})` : ''}
         </Button>
-        <span className="toolbar__hint">Только документы со статусом «Готово»</span>
+        <Popconfirm
+          title={`Удалить ${selected.length} документ(ов)?`}
+          description="Будут удалены записи и файлы на диске. Действие необратимо."
+          okText="Удалить"
+          cancelText="Отмена"
+          okButtonProps={{ danger: true }}
+          onConfirm={async () => {
+            await onBulkDelete?.(selected)
+            setSelected([])
+          }}
+        >
+          <Button
+            danger
+            icon={<DeleteOutlined />}
+            disabled={selected.length === 0}
+            loading={bulkDeleting}
+          >
+            Удалить{selected.length > 0 ? ` (${selected.length})` : ''}
+          </Button>
+        </Popconfirm>
+        <span className="toolbar__hint">JSON — только для «Готово»</span>
         <div className="toolbar__spacer" />
         <div className="filter-chips" role="group" aria-label="Тип документа">
           {TYPE_OPTIONS.filter((option) => option.key === 'all' || typeCounts[option.key] > 0).map(
@@ -288,15 +313,11 @@ export function DocumentsList({
           rowSelection={{
             selectedRowKeys: selected,
             preserveSelectedRowKeys: true,
-            onChange: (keys) => {
-              const ready = new Set(items.filter(canExport).map((item) => item.id))
-              setSelected(keys.map(String).filter((id) => ready.has(id)))
-            },
+            onChange: (keys) => setSelected(keys.map(String)),
             getCheckboxProps: (row) => ({
-              disabled: !canExport(row),
               title: canExport(row)
-                ? 'Скачать JSON'
-                : 'Скачать можно после сверки, когда статус «Готово»',
+                ? 'Можно скачать JSON или удалить'
+                : 'Можно выбрать для удаления',
             }),
             selections: [
               Table.SELECTION_ALL,

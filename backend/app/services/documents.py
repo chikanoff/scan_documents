@@ -6,6 +6,7 @@ import mimetypes
 import re
 import uuid
 import zipfile
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -19,7 +20,13 @@ from app.core.storage import delete_document_files, ensure_parent, original_path
 from app.export.xlsx import build_xlsx_bytes
 from app.models.document import Document, DocumentPage, DocumentStatus
 from app.models.user import User, UserRole
-from app.schemas.documents import DocumentDetail, DocumentListItem, DocumentPageOut, ProcessingLogEntry
+from app.schemas.documents import (
+    DocumentDetail,
+    DocumentListItem,
+    DocumentPageOut,
+    DocumentProgress,
+    ProcessingLogEntry,
+)
 from app.workers.tasks import process_document_task
 
 ALLOWED_SUFFIXES = {".pdf", ".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp"}
@@ -87,6 +94,36 @@ def list_documents(db: Session, user: User) -> list[DocumentListItem]:
     )
     docs = db.scalars(stmt).all()
     return [to_list_item(doc) for doc in docs]
+
+
+def _duration_seconds(doc: Document) -> float | None:
+    if doc.processing_started_at is None:
+        return None
+    end = doc.processing_finished_at or datetime.now(doc.processing_started_at.tzinfo)
+    return max(0.0, (end - doc.processing_started_at).total_seconds())
+
+
+def list_active_progress(db: Session, user: User) -> list[DocumentProgress]:
+    """Только документы в работе и только меняющиеся поля — для частого опроса."""
+    stmt = (
+        _visible(user)
+        .where(Document.status.in_([DocumentStatus.pending, DocumentStatus.processing]))
+        .order_by(Document.created_at.desc())
+    )
+    docs = db.scalars(stmt).all()
+    return [
+        DocumentProgress(
+            id=doc.id,
+            status=doc.status,
+            progress=doc.progress,
+            duration_seconds=_duration_seconds(doc),
+            document_type=doc.document_type,
+            engine=doc.engine,
+            ocr_engine=doc.ocr_engine,
+            json_engine=doc.json_engine,
+        )
+        for doc in docs
+    ]
 
 
 def get_document(db: Session, document_id: UUID, user: User) -> Document:

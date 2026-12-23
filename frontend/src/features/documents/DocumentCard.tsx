@@ -267,7 +267,7 @@ export function DocumentCard({ documentId }: Props) {
             {doc.pages.length === 0 ? (
               <Empty description="Ещё нет превью" />
             ) : (
-              <div className="pages-stack">
+              <div className="pages-grid">
                 {doc.pages.map((page) => (
                   <div key={page.id} className="page-thumb">
                     <div className="page-thumb__label">

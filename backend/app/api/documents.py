@@ -8,7 +8,13 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_session
 from app.models.user import User
-from app.schemas.documents import DocumentDetail, DocumentJsonExport, DocumentListItem, DocumentPatch
+from app.schemas.documents import (
+    DocumentDetail,
+    DocumentJsonExport,
+    DocumentListItem,
+    DocumentPatch,
+    DocumentProgress,
+)
 from app.services import documents as documents_service
 
 router = APIRouter()
@@ -39,6 +45,14 @@ def export_json_bundle(
 ) -> Response:
     payload, media_type, _filename, headers = documents_service.export_json_bundle(db, body.ids, user)
     return Response(content=payload, media_type=media_type, headers=headers)
+
+
+@router.get("/progress", response_model=list[DocumentProgress])
+def list_progress(
+    db: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+) -> list[DocumentProgress]:
+    return documents_service.list_active_progress(db, user)
 
 
 @router.get("/{document_id}", response_model=DocumentDetail)

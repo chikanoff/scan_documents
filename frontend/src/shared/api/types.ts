@@ -40,6 +40,17 @@ export interface DocumentListItem {
   owner_username?: string | null
 }
 
+export interface DocumentProgress {
+  id: string
+  status: DocumentStatus
+  progress: number
+  duration_seconds: number | null
+  document_type: DocumentType
+  engine: OcrEngine
+  ocr_engine: OcrEngine
+  json_engine: OcrEngine
+}
+
 export type UserRole = 'admin' | 'user'
 
 export interface AuthUser {

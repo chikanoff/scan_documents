@@ -4,6 +4,7 @@ import { AppLayout } from './layout'
 import { DocumentsPage } from '../pages/DocumentsPage'
 import { DocumentDetailPage } from '../pages/DocumentDetailPage'
 import { LoginPage } from '../pages/LoginPage'
+import { ReviewPage } from '../pages/ReviewPage'
 import { UsersPage } from '../pages/UsersPage'
 import { useAuth } from '../shared/auth'
 
@@ -42,6 +43,7 @@ export function AppRouter() {
       <Route element={<RequireAuth />}>
         <Route path="/" element={<DocumentsPage />} />
         <Route path="/documents/:id" element={<DocumentDetailPage />} />
+        <Route path="/review" element={<ReviewPage />} />
         <Route path="/users" element={<RequireAdmin />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

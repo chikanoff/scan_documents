@@ -1021,10 +1021,16 @@ button:focus-visible {
   top: 24px;
 }
 
-.pages-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+.pages-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 640px) {
+  .pages-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .page-thumb {
@@ -1057,6 +1063,140 @@ button:focus-visible {
 
 .detail__result .ant-tabs-nav {
   margin-bottom: 16px;
+}
+
+/* ---------- Review mode ---------- */
+
+.review__top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+.review__eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--sage-strong);
+}
+
+.review__title {
+  margin: 6px 0 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  color: var(--ink);
+}
+
+.review__meter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  max-width: 440px;
+}
+
+.review__meter .progress {
+  flex: 1;
+}
+
+.review__count {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.review__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.review__doc {
+  margin-bottom: 18px;
+}
+
+.review__doc-name {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.review__doc-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.review__pages-count {
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+.review-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 80px 20px;
+}
+
+.review-empty__icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  background: var(--success-tint);
+  color: var(--success);
+  font-size: 30px;
+  margin-bottom: 16px;
+}
+
+.review-empty__title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.review-empty__sub {
+  margin: 8px 0 20px;
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.review__issues {
+  margin-top: 20px;
+}
+
+.review__issues .ant-table {
+  background: transparent;
+}
+
+@media (max-width: 900px) {
+  .review__actions {
+    width: 100%;
+  }
+  .review__actions .ant-btn-primary {
+    flex: 1;
+  }
 }
 
 /* ---------- Result table ---------- */
@@ -1140,6 +1280,74 @@ html[data-theme='dark'] .result-row-warn > td {
 
 .result-field__hint:empty {
   display: none;
+}
+
+.issue-panel {
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.issue-panel--warning {
+  border-color: color-mix(in srgb, var(--amber) 40%, var(--line));
+  background: var(--amber-tint);
+}
+
+.issue-panel--error {
+  border-color: color-mix(in srgb, var(--error) 40%, var(--line));
+  background: var(--error-tint);
+}
+
+.issue-panel__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 14px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  text-align: left;
+}
+
+.issue-panel__icon {
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  flex: none;
+}
+
+.issue-panel--warning .issue-panel__icon {
+  color: var(--amber);
+}
+
+.issue-panel--error .issue-panel__icon {
+  color: var(--error);
+}
+
+.issue-panel__title {
+  flex: 1;
+}
+
+.issue-panel__chevron {
+  color: var(--ink-muted);
+  font-size: 12px;
+  flex: none;
+}
+
+.issue-panel__list {
+  margin: 0;
+  padding: 0 14px 12px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
 }
 
 /* ---------- Login ---------- */
